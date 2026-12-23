@@ -109,4 +109,4 @@ app.use((err, req, res, next) => {
 });
 
 // Só aceita conexões desta máquina.
-app.listen(Number(PORT), '127.0.0.1', () => console.log(`API em http://localhost:${PORT}`));
+app.listen(Number(PORT), '0.0.0.0', () => console.log(`API em http://0.0.0.0:${PORT}`));
