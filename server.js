@@ -11,10 +11,14 @@ try { process.loadEnvFile(path.join(__dirname, '.env')); }
 catch (e) { if (e.code !== 'ENOENT') console.warn('Não foi possível ler o .env; usando variáveis de ambiente.'); }
 
 const {
-  DB_HOST = '127.0.0.1', DB_PORT = '3306', DB_USER, DB_PASSWORD, DB_NAME = 'estudos_db',
-  PORT = '3001', API_TOKEN
+  DB_HOST = process.env.MYSQLHOST || '127.0.0.1',
+  DB_PORT = process.env.MYSQLPORT || '3306',
+  DB_USER = process.env.MYSQLUSER,
+  DB_PASSWORD = process.env.MYSQLPASSWORD,
+  DB_NAME = process.env.MYSQLDATABASE || 'railway',
+  PORT = '3001',
+  API_TOKEN
 } = process.env;
-
 if (!DB_USER || DB_PASSWORD === undefined || !API_TOKEN || API_TOKEN.length < 16) {
   console.error('Defina DB_USER, DB_PASSWORD e API_TOKEN (16+ caracteres) no .env.');
   process.exit(1);
@@ -28,9 +32,7 @@ const pool = mysql.createPool({
 
 const app = express();
 
-app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, 'cronograma.html'));
-});
+
 
 
 app.use(cors({
@@ -49,6 +51,10 @@ app.use('/api', (req, res, next) => {
 });
 app.use(express.json({ limit: '5mb' }));
 
+app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, 'cronograma.html'));
+});
+
 const route = fn => (req, res, next) => fn(req, res).catch(next);
 const iso = d => (d ? new Date(d).toISOString() : null);
 
@@ -63,8 +69,14 @@ function isCronograma(p) {
 }
 
 app.get('/api/health', route(async (req, res) => {
-  await pool.query('SELECT 1 FROM cronograma_sync LIMIT 1');
-  res.json({ ok: true, db: 'conectado' });
+  const [db] = await pool.query('SELECT DATABASE() AS banco');
+  const [tables] = await pool.query('SHOW TABLES');
+
+  res.json({
+    ok: true,
+    banco: db[0].banco,
+    tabelas: tables
+  });
 }));
 
 app.get('/api/cronograma', route(async (req, res) => {
