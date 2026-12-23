@@ -27,6 +27,12 @@ const pool = mysql.createPool({
 });
 
 const app = express();
+
+app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, 'cronograma.html'));
+});
+
+
 app.use(cors({
   // "null" é a origem de páginas abertas como arquivo; por isso o token é obrigatório.
   origin(origin, cb) {
