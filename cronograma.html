@@ -74,7 +74,16 @@ dialog label{margin-bottom:8px}
 .scroll{overflow-x:auto}
 .plan{border-collapse:collapse;min-width:640px;width:100%}
 .plan td,.plan th{border-top:1px solid var(--line);padding:4px;text-align:left}
+.strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;position:sticky;top:0;z-index:4}
+.strip .drop{border:1px dashed var(--line);border-radius:8px;padding:8px 2px;text-align:center;font-size:.8rem}
+.drop.over{background:#232840;border-color:var(--ac)}
+.topic .name{background:none;border:0;padding:2px 0;text-align:left;justify-content:flex-start;cursor:grab;overflow-wrap:anywhere}
+.topic .name:hover{color:var(--ac)}
+.q input{width:84px;padding:4px}
+.focus{border-color:var(--ac)}
+.line{flex-wrap:nowrap;margin:6px 0}.line>span{flex:1;min-width:0;overflow-wrap:anywhere}
 @media(max-width:760px){
+ .strip{grid-template-columns:repeat(4,minmax(0,1fr))}
  body{display:block;padding-bottom:68px}
  body.gated{padding-bottom:0}
  #head{flex-wrap:wrap}
@@ -129,7 +138,9 @@ const bar=p=>`<div class="bar" role="progressbar" aria-valuenow="${p}" aria-valu
 const ic=n=>`<i data-lucide="${n}"></i>`;
 const DAYS=['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo'];
 const SHIFTS=['Manhã','Tarde','Noite'];
-const STATUS=['Não iniciado','Estudando','Revisão','Dominado'];
+const STATUS=['Não visto','Em estudo','Revisar','Dominado'];
+const OLD_STATUS={'Não iniciado':STATUS[0],'Estudando':STATUS[1],'Revisão':STATUS[2]};
+const REVIEW_DAYS=[1,7,30];
 const CHECKS=['Teoria','Questões','Revisão 24h','Revisão 7d','Revisão 30d'];
 const PRIOS=['Alta','Média','Baixa'];
 
@@ -156,14 +167,14 @@ function clean(d){
   return {
     updatedAt:typeof d.updatedAt==='string'&&!isNaN(Date.parse(d.updatedAt))?d.updatedAt:'',
     subjects:d.subjects.map(s=>({id:id(s.id),name:text(s.name),color:/^#[0-9a-f]{6}$/i.test(s.color)?s.color:'#818cf8',goal:num(s.goal),priority:PRIOS.includes(s.priority)?s.priority:'Média',
-      topics:arr(s.topics).map(t=>({id:id(t.id),name:text(t.name),status:STATUS.includes(t.status)?t.status:STATUS[0],checks:CHECKS.map((_,i)=>!!t.checks?.[i]),theoryDate:date(t.theoryDate)}))})),
-    weeks:Object.fromEntries(Object.entries(d.weeks).filter(([k])=>date(k)).map(([k,l])=>[k,arr(l).map(b=>({id:id(b.id),day:Math.min(6,Math.floor(num(b.day))),shift:Math.min(2,Math.floor(num(b.shift))),time:text(b.time),subject:id(b.subject),title:text(b.title),min:num(b.min,60),done:!!b.done,tracked:num(b.tracked)}))])),
-    logs:arr(d.logs).filter(l=>date(l.date)).map(l=>({date:l.date,subject:id(l.subject),min:num(l.min)})),
-    questions:arr(d.questions).filter(q=>date(q.date)).map(q=>({id:id(q.id),date:q.date,subject:id(q.subject),total:num(q.total),right:Math.min(num(q.right),num(q.total))})),
+      topics:arr(s.topics).map(t=>({id:id(t.id),name:text(t.name),status:STATUS.includes(t.status)?t.status:OLD_STATUS[t.status]||STATUS[0],checks:CHECKS.map((_,i)=>!!t.checks?.[i]),theoryDate:date(t.theoryDate)}))})),
+    weeks:Object.fromEntries(Object.entries(d.weeks).filter(([k])=>date(k)).map(([k,l])=>[k,arr(l).map(b=>({id:id(b.id),day:Math.min(6,Math.floor(num(b.day))),shift:Math.min(2,Math.floor(num(b.shift))),time:text(b.time),subject:id(b.subject),title:text(b.title),min:num(b.min,60),done:!!b.done,tracked:num(b.tracked),topic:b.topic?id(b.topic):'',rev:REVIEW_DAYS.includes(+b.rev)?+b.rev:0,from:b.from?id(b.from):'',set:!!b.set}))])),
+    logs:arr(d.logs).filter(l=>date(l.date)).map(l=>({date:l.date,subject:id(l.subject),topic:l.topic?id(l.topic):'',min:num(l.min)})),
+    questions:arr(d.questions).filter(q=>date(q.date)).map(q=>({id:id(q.id),date:q.date,subject:id(q.subject),topic:q.topic?id(q.topic):'',total:num(q.total),right:Math.min(num(q.right),num(q.total))})),
     notes:arr(d.notes).map(n=>({id:id(n.id),subject:id(n.subject),date:date(n.date),text:text(n.text)})),
     goals:arr(d.goals).map(g=>({id:id(g.id),week:date(g.week),text:text(g.text),done:!!g.done})),
     exam:{name:text(d.exam?.name)||'Minha prova',date:date(d.exam?.date)},
-    pomo:{focus:num(d.pomo?.focus,25)||25,rest:num(d.pomo?.rest,5)||5,target:id(d.pomo?.target||'x'),mode:d.pomo?.mode==='rest'?'rest':'focus',end:num(d.pomo?.end),left:num(d.pomo?.left)}
+    pomo:{focus:num(d.pomo?.focus,25)||25,rest:num(d.pomo?.rest,5)||5,target:id(d.pomo?.target||'x'),mode:d.pomo?.mode==='rest'?'rest':'focus',end:num(d.pomo?.end),left:num(d.pomo?.left),kind:d.pomo?.kind==='free'?'free':'pomo',since:num(d.pomo?.since),acc:num(d.pomo?.acc)}
   };
 }
 /* Cada conta tem o próprio cache; a chave antiga (KEY) nunca é apagada. */
@@ -197,7 +208,7 @@ const blockMin=b=>b.done?Math.max(b.min,b.tracked):b.tracked;
 /* Todos os minutos estudados, sem contar duas vezes bloco + Pomodoro */
 function studied(){
   const out=[...db.logs];
-  for(const[w,l]of Object.entries(db.weeks)) for(const b of l){ const m=blockMin(b); if(m) out.push({date:add(w,b.day),subject:b.subject,min:m}); }
+  for(const[w,l]of Object.entries(db.weeks)) for(const b of l){ const m=blockMin(b); if(m) out.push({date:add(w,b.day),subject:b.subject,topic:topicOf(b)?.[1].id||'',min:m}); }
   return out;
 }
 const inWeek=d=>d>=week&&d<=add(week,6);
@@ -217,6 +228,62 @@ function dueReviews(){
   return out;
 }
 
+/* ========== Assuntos, agenda e revisões ========== */
+const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+const findTopic=id=>{for(const s of db.subjects){const t=s.topics.find(t=>t.id===id);if(t)return[s,t]}return null};
+const findBlock=id=>{for(const[w,l]of Object.entries(db.weeks)){const b=l.find(x=>x.id===id);if(b)return[w,b]}return null};
+const weekdayOf=d=>(parse(d).getDay()+6)%7;
+const revOf=b=>b.rev||{'24h':1,'7d':7,'30d':30}[/^Revisão (24h|1d|7d|30d):/.exec(b.title)?.[1]?.replace('1d','24h')]||0;
+/* Assunto da sessão: pelo vínculo salvo ou, em sessões antigas, pelo título. */
+function topicOf(b){
+  const s=subj(b.subject); if(!s) return null;
+  const name=norm(b.title.replace(/^Revisão (24h|1d|7d|30d):\s*/,'').replace(/\s*\(parte \d+\)$/,''));
+  const t=s.topics.find(t=>t.id===b.topic)||s.topics.find(t=>norm(t.name)===name);
+  return t?[s,t]:null;
+}
+function addBlock(date,data){
+  const b={id:uid(),day:weekdayOf(date),shift:0,time:'',title:'',min:60,done:false,tracked:0,topic:'',rev:0,from:'',set:false,...data};
+  blocks(monday(date)).push(b);
+  return b;
+}
+/* Concluir uma sessão de estudo agenda revisões em 1, 7 e 30 dias; desmarcar desfaz as que não foram usadas. */
+function complete(w,b,checked){
+  b.done=checked;
+  const found=topicOf(b), rev=revOf(b);
+  if(!found) return;
+  const[s,t]=found;
+  if(rev){t.checks[REVIEW_DAYS.indexOf(rev)+2]=checked;return}
+  if(!checked){
+    for(const k in db.weeks) db.weeks[k]=db.weeks[k].filter(x=>x.from!==b.id||x.done||x.tracked);
+    if(b.set){t.theoryDate='';t.checks[0]=false;b.set=false}
+    return;
+  }
+  b.topic=t.id;
+  if(t.status===STATUS[0]) t.status=STATUS[1];
+  t.checks[0]=true;
+  const has=Object.values(db.weeks).some(l=>l.some(x=>x.subject===s.id&&revOf(x)&&topicOf(x)?.[1]===t));
+  if(has||t.checks.slice(2).some(Boolean)) return;
+  const date=add(w,b.day);
+  b.set=true;t.theoryDate=date;
+  for(const n of REVIEW_DAYS) addBlock(add(date,n),{subject:s.id,topic:t.id,title:`Revisão ${n}d: ${t.name}`,shift:b.shift,min:20,rev:n,from:b.id});
+  toast('Revisões agendadas para 1, 7 e 30 dias depois.');
+}
+const progress=s=>pct(s.topics.reduce((n,t)=>n+STATUS.indexOf(t.status),0),s.topics.length*(STATUS.length-1));
+function scheduleTopic(topicId,date,shift=0,min=60){
+  const found=findTopic(topicId); if(!found) return;
+  const[s,t]=found;
+  addBlock(date,{subject:s.id,topic:t.id,title:t.name,shift,min});
+  toast(`"${t.name}" enviado para ${DAYS[weekdayOf(date)]}, ${br(date)}.`);
+}
+function sendToWeek(topicId){
+  const found=findTopic(topicId); if(!found) return;
+  const dates=Array.from({length:14},(_,i)=>add(monday(today()),i));
+  modal('Adicionar ao cronograma',`<p>${esc(found[0].name)} · <b>${esc(found[1].name)}</b></p>`+
+    select('Dia','date',dates.map(d=>[d,`${DAYS[weekdayOf(d)]} ${br(d)}${d===today()?' (hoje)':''}`]),today())+
+    select('Turno','shift',SHIFTS.map((d,i)=>[i,d]),0)+field('Duração (minutos)','min',60,'type="number" min="5" max="720" required'),
+    [['Adicionar',f=>{scheduleTopic(topicId,f.date,+f.shift,+f.min)}]]);
+}
+
 /* ========== Janelas ========== */
 function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(t.timer);t.timer=setTimeout(()=>t.hidden=true,4000)}
 function modal(title,body,actions){
@@ -233,41 +300,57 @@ const field=(label,name,value='',attrs='')=>`<label>${label}<input name="${name}
 const select=(label,name,opts,value)=>`<label>${label}<select name="${name}">${opts.map(([v,t])=>`<option value="${esc(v)}" ${String(v)===String(value)?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`;
 const subjectOpts=()=>db.subjects.map(s=>[s.id,s.name]);
 
-function editBlock(b,day=0){
+function editBlock(b,day=0,w=week){
   if(!db.subjects.length) return toast('Cadastre uma matéria primeiro.');
   const v=b||{day,shift:0,time:'',subject:db.subjects[0].id,title:'',min:60};
+  const linked=b?topicOf(b)?.[1].id:'';
+  const topicOpts=id=>'<option value="">Sem vínculo (texto livre)</option>'+(subj(id)?.topics||[]).map(t=>`<option value="${t.id}" ${t.id===linked?'selected':''}>${esc(t.name)}</option>`).join('');
   const acts=[['Salvar',f=>{
-    const data={day:+f.day,shift:+f.shift,time:f.time,subject:f.subject,title:f.title.trim(),min:+f.min};
-    if(b) Object.assign(b,data); else blocks().push({id:uid(),done:false,tracked:0,...data});
+    const t=subj(f.subject)?.topics.find(t=>t.id===f.topic);
+    const data={day:+f.day,shift:+f.shift,time:f.time,subject:f.subject,topic:f.topic,title:f.title.trim()||t?.name||'',min:+f.min};
+    if(b) Object.assign(b,data); else blocks(w).push({id:uid(),done:false,tracked:0,rev:0,from:'',set:false,...data});
   }]];
-  if(b) acts.push(['Excluir',()=>{db.weeks[week]=blocks().filter(x=>x!==b)}]);
-  modal(b?'Editar sessão':'Nova sessão',select('Matéria','subject',subjectOpts(),v.subject)+field('Assunto / tarefa','title',v.title)+
+  if(b) acts.push(['Excluir',()=>{db.weeks[w]=db.weeks[w].filter(x=>x!==b)}]);
+  modal(b?'Editar sessão':'Nova sessão',select('Matéria','subject',subjectOpts(),v.subject)+`<label>Assunto<select name="topic">${topicOpts(v.subject)}</select></label>`+field('Tarefa (opcional se escolher o assunto)','title',v.title)+
     select('Dia','day',DAYS.map((d,i)=>[i,d]),v.day)+select('Turno','shift',SHIFTS.map((d,i)=>[i,d]),v.shift)+
     field('Horário (opcional)','time',v.time,'type="time"')+field('Duração (minutos)','min',v.min,'type="number" min="5" max="720" required'),acts);
+  const form=$('#dlg form');
+  form.elements.subject.onchange=e=>{form.elements.topic.innerHTML=topicOpts(e.target.value)};
 }
-function editSubject(s){
-  const v=s||{name:'',color:'#f472b6',goal:3,priority:'Média'};
+/* Um único lugar para editar a matéria e todos os seus assuntos. */
+const topicRow=(id,name)=>`<div class="row line" data-row-topic="${id}"><input value="${esc(name)}" maxlength="150" aria-label="Nome do assunto" placeholder="Nome do assunto"><button type="button" class="icon" data-act="dropRow" aria-label="Remover assunto">${ic('x')}</button></div>`;
+function editSubject(s,newTopic=false){
+  const v=s||{name:'',color:'#f472b6',goal:3,priority:'Média',topics:[]};
   const acts=[['Salvar',f=>{
     if(!f.name.trim()){toast('Dê um nome à matéria.');return false}
-    const data={name:f.name.trim(),color:f.color,goal:+f.goal,priority:f.priority};
-    if(s) Object.assign(s,data); else db.subjects.push({id:uid(),topics:[],...data});
+    const old=s?.topics||[];
+    const topics=[...document.querySelectorAll('#dlg [data-row-topic]')].map(row=>{
+      const id=row.dataset.rowTopic, name=row.querySelector('input').value.trim(), t=old.find(t=>t.id===id);
+      if(t){ if(name&&name!==t.name) renameTopic(t,name); return t; }
+      return name?{id,name,status:STATUS[0],checks:[false,false,false,false,false],theoryDate:''}:null;
+    }).filter(Boolean);
+    const removed=new Set(old.filter(t=>!topics.includes(t)).map(t=>t.id));
+    for(const w in db.weeks) db.weeks[w]=db.weeks[w].filter(b=>!(revOf(b)&&removed.has(b.topic)&&!b.done&&!b.tracked));
+    const data={name:f.name.trim(),color:f.color,goal:+f.goal,priority:f.priority,topics};
+    if(s) Object.assign(s,data); else db.subjects.push({id:uid(),...data});
   }]];
   if(s) acts.push(['Excluir matéria e todo o histórico dela',()=>{
+    if(!confirm(`Excluir "${s.name}" e todo o histórico dela?`)) return false;
     const keep=x=>x.subject!==s.id;
     db.subjects=db.subjects.filter(x=>x!==s);
     for(const w in db.weeks) db.weeks[w]=db.weeks[w].filter(keep);
     db.logs=db.logs.filter(keep); db.questions=db.questions.filter(keep); db.notes=db.notes.filter(keep);
   }]);
-  modal(s?'Editar matéria':'Nova matéria',field('Nome','name',v.name,'required')+field('Cor','color',v.color,'type="color"')+
-    field('Meta semanal (horas)','goal',v.goal,'type="number" min="0" max="100" step="0.5"')+select('Prioridade','priority',PRIOS.map(p=>[p,p]),v.priority),acts);
+  modal(s?'Editar matéria e assuntos':'Nova matéria',field('Nome','name',v.name,'required')+field('Cor','color',v.color,'type="color"')+
+    field('Meta semanal (horas)','goal',v.goal,'type="number" min="0" max="100" step="0.5"')+select('Prioridade','priority',PRIOS.map(p=>[p,p]),v.priority)+
+    `<h3 style="margin-top:8px">Assuntos</h3><div id="topicRows">${v.topics.map(t=>topicRow(t.id,t.name)).join('')}</div><button type="button" data-act="addRow">${ic('plus')} Assunto</button>`,acts);
+  icons();
+  if(newTopic) ACTIONS.addRow();
 }
-function editTopic(s,t){
-  const acts=[['Salvar',f=>{
-    if(!f.name.trim()) return false;
-    if(t) t.name=f.name.trim(); else s.topics.push({id:uid(),name:f.name.trim(),status:STATUS[0],checks:[false,false,false,false,false],theoryDate:''});
-  }]];
-  if(t) acts.push(['Excluir',()=>{s.topics=s.topics.filter(x=>x!==t)}]);
-  modal(t?'Editar assunto':'Novo assunto',field('Nome','name',t?.name,'required'),acts);
+/* Renomear leva junto o título das sessões vinculadas. */
+function renameTopic(t,name){
+  for(const l of Object.values(db.weeks)) for(const b of l) if(topicOf(b)?.[1]===t){ b.topic=t.id; b.title=b.title.replace(t.name,()=>name); }
+  t.name=name;
 }
 
 /* ========== Telas ========== */
@@ -281,7 +364,11 @@ const VIEWS={
   promete(){ return ''; }, /* tela em app-promete.js */
   semana(){
     const l=blocks(), done=l.filter(b=>b.done).length, rev=dueReviews(), goals=db.goals.filter(g=>g.week===week);
-    return `<div class="row between card"><div class="row">
+    const todays=(db.weeks[monday(today())]||[]).filter(b=>b.day===weekdayOf(today())).sort((a,b)=>a.shift-b.shift||a.time.localeCompare(b.time));
+    return `<div class="card focus"><div class="row between"><h2>🎯 Foco de hoje</h2><span class="mut">${todays.filter(b=>b.done).length}/${todays.length} concluídas · ${todays.reduce((n,b)=>n+b.min,0)} min</span></div>
+      ${todays.map(b=>`<div class="row line"><input type="checkbox" data-chg="done" data-id="${b.id}" ${b.done?'checked':''} aria-label="Concluir"><span><span class="dot" style="--c:${subj(b.subject)?.color||'#888888'}"></span> <b>${esc(subj(b.subject)?.name||'?')}</b> ${esc(b.title)} <span class="mut">· ${SHIFTS[b.shift]} · ${b.min} min</span></span><button data-act="study" data-id="${b.id}">${ic('play')} Estudar</button></div>`).join('')||'<p class="mut">Nada programado para hoje.</p>'}
+      ${rev.length?`<p class="mut">${rev.length} revisão(ões) pendente(s) — veja "Revisões para hoje" abaixo.</p>`:''}</div>
+    <div class="row between card"><div class="row">
       <button class="icon" data-act="prev" aria-label="Semana anterior">${ic('chevron-left')}</button>
       <h2>${br(week)} a ${br(add(week,6))}</h2>
       <button class="icon" data-act="next" aria-label="Próxima semana">${ic('chevron-right')}</button>
@@ -298,7 +385,7 @@ const VIEWS={
           return `<div class="block ${b.done?'done':''}" draggable="true" data-block="${b.id}" style="--c:${s.color}">
             <div class="row between" style="flex-wrap:nowrap"><input type="checkbox" data-chg="done" data-id="${b.id}" ${b.done?'checked':''} aria-label="Concluir ${esc(s.name)}">
             <b class="t" style="flex:1;min-width:0">${esc(s.name)}</b><button class="icon" data-act="editb" data-id="${b.id}" aria-label="Editar ou mover">${ic('pencil')}</button></div>
-            <div class="t">${esc(b.title)}</div><div class="row between"><span class="mut">${esc(b.time)} ${b.min} min</span><button class="icon" data-act="note" data-id="${b.subject}" aria-label="Abrir caderno de ${esc(s.name)}">${ic('notebook-pen')} <span class="mut">Caderno</span></button></div></div>`}).join('')}</div>`).join('')}
+            <div class="t">${esc(b.title)}</div><div class="row between"><span class="mut">${esc(b.time)} ${b.min} min</span><button class="icon" data-act="study" data-id="${b.id}" aria-label="Cronometrar esta sessão">${ic('play')}</button><button class="icon" data-act="note" data-id="${b.subject}" aria-label="Abrir caderno de ${esc(s.name)}">${ic('notebook-pen')} <span class="mut">Caderno</span></button></div></div>`}).join('')}</div>`).join('')}
       </section>`}).join('')}</div>
     <div class="grid">
       <div class="card"><h3>Metas da semana</h3>${goals.map(g=>`<div class="row" style="flex-wrap:nowrap;margin:4px 0"><input type="checkbox" data-chg="goal" data-id="${g.id}" ${g.done?'checked':''}><span style="flex:1">${esc(g.text)}</span><button class="icon" data-act="delg" data-id="${g.id}" aria-label="Excluir meta">${ic('x')}</button></div>`).join('')}
@@ -307,29 +394,40 @@ const VIEWS={
     </div>`;
   },
   materias(){
-    const order=s=>PRIOS.indexOf(s.priority);
+    const order=s=>PRIOS.indexOf(s.priority), time=studied();
+    const topicHtml=t=>{
+      const q=db.questions.filter(q=>q.topic===t.id), total=q.reduce((n,x)=>n+x.total,0), right=q.reduce((n,x)=>n+x.right,0);
+      const min=time.filter(x=>x.topic===t.id).reduce((n,x)=>n+x.min,0);
+      return `<div class="topic"><div class="row between"><button class="name" draggable="true" data-topic="${t.id}" data-act="send" data-id="${t.id}" title="Clique ou arraste para agendar">${ic('calendar-plus')} <span>${esc(t.name)}</span></button>
+        <select data-chg="status" data-id="${t.id}" aria-label="Domínio">${STATUS.map(x=>`<option ${x===t.status?'selected':''}>${x}</option>`).join('')}</select></div>
+        <div class="row checks">${CHECKS.map((c,i)=>`<label><input type="checkbox" data-chg="check" data-id="${t.id}" data-i="${i}" ${t.checks[i]?'checked':''}>${c}</label>`).join('')}</div>
+        <div class="row q" style="margin-top:6px"><input type="number" min="1" id="qt-${t.id}" placeholder="Questões" aria-label="Questões feitas"><input type="number" min="0" id="qr-${t.id}" placeholder="Acertos" aria-label="Acertos"><button class="icon" data-act="addqt" data-id="${t.id}" aria-label="Registrar questões">${ic('check')}</button>
+        <span class="mut">${total?`${right}/${total} · ${pct(right,total)}% de acerto`:'sem questões'}${min?` · ${hrs(min)} estudadas`:''}</span></div></div>`;
+    };
     return `<div class="row between card"><h2>Matérias & Tópicos</h2><button class="primary" data-act="adds">+ Nova Matéria</button></div>
+    <div class="card strip" aria-label="Arraste um assunto para um dia">${Array.from({length:7},(_,i)=>add(today(),i)).map(d=>`<div class="drop" data-date="${d}">${DAYS[weekdayOf(d)].slice(0,3)}<br><span class="mut">${br(d)}</span></div>`).join('')}</div>
     <div class="grid">${[...db.subjects].sort((a,b)=>order(a)-order(b)).map(s=>`<div class="card" style="border-top:4px solid ${s.color}">
-      <div class="row between"><div><b>${esc(s.name)}</b><div class="mut">Prioridade ${s.priority.toLowerCase()} · meta ${s.goal}h/semana · ${pct(s.topics.filter(t=>t.status==='Dominado').length,s.topics.length)}% dominado</div></div>
-      <button class="icon" data-act="edits" data-id="${s.id}" aria-label="Editar matéria">${ic('pencil')}</button></div>
-      ${s.topics.map(t=>`<div class="topic"><div class="row between"><span>${esc(t.name)}</span><div class="row">
-        <select data-chg="status" data-id="${t.id}" aria-label="Status">${STATUS.map(x=>`<option ${x===t.status?'selected':''}>${x}</option>`).join('')}</select>
-        <button class="icon" data-act="editt" data-id="${t.id}" aria-label="Editar assunto">${ic('pencil')}</button></div></div>
-        <div class="row checks">${CHECKS.map((c,i)=>`<label><input type="checkbox" data-chg="check" data-id="${t.id}" data-i="${i}" ${t.checks[i]?'checked':''}>${c}</label>`).join('')}</div></div>`).join('')}
+      <div class="row between" style="flex-wrap:nowrap"><div><b>${esc(s.name)}</b><div class="mut">Prioridade ${s.priority.toLowerCase()} · meta ${s.goal}h/semana · ${hrs(time.filter(x=>x.subject===s.id).reduce((n,x)=>n+x.min,0))} no total</div></div>
+      <button data-act="edits" data-id="${s.id}" aria-label="Editar matéria e assuntos">${ic('pencil')} Editar</button></div>
+      <div class="mut" style="margin:6px 0 3px">Domínio: ${progress(s)}% · ${s.topics.filter(t=>t.status==='Dominado').length}/${s.topics.length} dominados</div>${bar(progress(s))}
+      ${s.topics.map(topicHtml).join('')}
       <button data-act="addt" data-id="${s.id}" style="margin-top:8px">${ic('plus')} Assunto</button></div>`).join('')||'<p class="mut">Nenhuma matéria cadastrada.</p>'}</div>`;
   },
   pomodoro(){
-    const p=db.pomo, todays=blocks(monday(today())).filter(b=>b.day===(new Date().getDay()+6)%7);
-    const opts=[...todays.map(b=>['b:'+b.id,`Sessão de hoje: ${subj(b.subject)?.name} – ${b.title}`]),...db.subjects.map(s=>['s:'+s.id,'Matéria: '+s.name])];
+    const p=db.pomo, todays=(db.weeks[monday(today())]||[]).filter(b=>b.day===weekdayOf(today()));
+    const chosen=p.target.startsWith('b:')&&findBlock(p.target.slice(2))?.[1];
+    if(chosen&&!todays.includes(chosen)) todays.push(chosen);
+    const opts=[...todays.map(b=>['b:'+b.id,`Sessão: ${subj(b.subject)?.name} – ${b.title}`]),...db.subjects.map(s=>['s:'+s.id,'Matéria: '+s.name])];
     if(!opts.some(o=>o[0]===p.target)) p.target=opts[0]?.[0]||'';
+    const free=p.kind==='free';
     return `<div class="card" style="max-width:560px;margin:auto;text-align:center">
-      <h2>${p.mode==='focus'?'Foco':'Pausa'}</h2><div class="timer" id="clock">${clockText()}</div>
+      <h2>${free?'Cronômetro livre':p.mode==='focus'?'Foco':'Pausa'}</h2><div class="timer" id="clock">${clockText()}</div>
       ${select('Somar o tempo em','target',opts,p.target).replace('<select','<select data-chg="target"')}
       <div class="row" style="justify-content:center;margin:12px 0">
-        <button class="primary" data-act="toggle">${p.end?ic('pause')+' Pausar':ic('play')+' Iniciar'}</button>
+        <button class="primary" data-act="toggle">${running()?ic('pause')+' Pausar':ic('play')+' Iniciar'}</button>
         <button data-act="stop">${ic('square')} Encerrar e salvar</button></div>
-      <div class="row" style="justify-content:center">${[[25,5],[50,10]].map(([f,r])=>`<button data-act="preset" data-id="${f}-${r}">${f}/${r}</button>`).join('')}<button data-act="custom">Personalizar</button></div>
-      <p class="mut">Atual: ${p.focus} min de foco e ${p.rest} min de pausa</p></div>`;
+      <div class="row" style="justify-content:center">${[[25,5],[50,10]].map(([f,r])=>`<button data-act="preset" data-id="${f}-${r}">${f}/${r}</button>`).join('')}<button data-act="custom">Personalizar</button><button data-act="free">${ic('timer')} Cronômetro livre</button></div>
+      <p class="mut">${free?'Só o tempo em andamento conta; pausas ficam de fora.':`Atual: ${p.focus} min de foco e ${p.rest} min de pausa`}</p></div>`;
   },
   desempenho(){
     const all=studied().filter(x=>inWeek(x.date)), total=all.reduce((a,x)=>a+x.min,0), goal=db.subjects.reduce((a,s)=>a+s.goal,0)*60;
@@ -393,15 +491,34 @@ function render(){
 /* ========== Pomodoro ========== */
 let audio;
 const remaining=()=>db.pomo.end?Math.max(0,Math.round((db.pomo.end-Date.now())/1000)):db.pomo.left||db.pomo[db.pomo.mode]*60;
-const clockText=()=>{const s=remaining();return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`};
+const elapsed=()=>Math.min(43200,Math.floor(db.pomo.acc+(db.pomo.since?(Date.now()-db.pomo.since)/1000:0)));
+const running=()=>db.pomo.kind==='free'?!!db.pomo.since:!!db.pomo.end;
+/* Há tempo ainda não salvo no cronômetro? */
+const unsaved=()=>running()||(db.pomo.kind==='free'?db.pomo.acc>0:db.pomo.mode==='focus'&&db.pomo.left>0);
+const clockText=()=>{const s=db.pomo.kind==='free'?elapsed():remaining(), h=Math.floor(s/3600), two=n=>String(n).padStart(2,'0');
+  return (h?h+':':'')+`${two(Math.floor(s/60)%60)}:${two(s%60)}`};
 function credit(min){
   if(min<1) return;
   const[type,id]=db.pomo.target.split(':');
   if(type==='b'){
-    for(const l of Object.values(db.weeks)){ const b=l.find(x=>x.id===id); if(b){b.tracked+=min; return toast(`${min} min somados à sessão.`)} }
+    const found=findBlock(id); if(found){found[1].tracked+=min; return toast(`${min} min somados à sessão.`)}
   }
-  if(type==='s'&&subj(id)){ db.logs.push({date:today(),subject:id,min}); return toast(`${min} min somados a ${subj(id).name}.`); }
+  if(type==='s'&&subj(id)){ db.logs.push({date:today(),subject:id,topic:'',min}); return toast(`${min} min somados a ${subj(id).name}.`); }
   toast('Escolha uma matéria para somar o tempo.');
+}
+function toggleTimer(){
+  const p=db.pomo;
+  try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}
+  if(p.kind==='free'){ if(p.since){p.acc=elapsed();p.since=0} else p.since=Date.now(); }
+  else if(p.end){p.left=remaining();p.end=0}
+  else {p.end=Date.now()+remaining()*1000;p.left=0}
+}
+function startStudy(id){
+  const found=findBlock(id); if(!found) return;
+  if(unsaved()&&db.pomo.target!=='b:'+id){tab='pomodoro';render();return toast('Encerre e salve o cronômetro atual primeiro.')}
+  if(unsaved()){tab='pomodoro';return render()}
+  const start=kind=>()=>{Object.assign(db.pomo,{kind,target:'b:'+id,mode:'focus',end:0,left:0,since:0,acc:0});toggleTimer();tab='pomodoro'};
+  modal('Estudar agora',`<p>${esc(subj(found[1].subject)?.name)} · ${esc(found[1].title)}</p>`,[[`Pomodoro ${db.pomo.focus}/${db.pomo.rest}`,start('pomo')],['Cronômetro livre',start('free')]]);
 }
 function beep(){
   if(!audio) return;
@@ -411,7 +528,9 @@ function beep(){
 function tick(){
   if(!user){document.title='Cronograma de Estudos';return}
   const p=db.pomo;
-  if(p.end){
+  if(p.kind==='free'){
+    document.title=p.since?`${clockText()} · Estudando`:'Cronograma de Estudos';
+  } else if(p.end){
     if(!remaining()){
       const was=p.mode;
       if(was==='focus') credit(p.focus);
@@ -634,8 +753,6 @@ $('#authForm').onsubmit=async e=>{
 };
 
 /* ========== Eventos ========== */
-const findTopic=id=>{for(const s of db.subjects){const t=s.topics.find(t=>t.id===id);if(t)return[s,t]}return[]};
-const block=id=>blocks().find(b=>b.id===id);
 const ACTIONS={
   sync:()=>runSync('manual'),
   push:()=>runSync('push'), pull:()=>runSync('pull'),
@@ -647,9 +764,17 @@ const ACTIONS={
   prev:()=>{week=add(week,-7);render()},
   next:()=>{week=add(week,7);render()},
   now:()=>{week=monday(today());render()},
-  addb:d=>editBlock(null,+d), editb:id=>editBlock(block(id)),
+  addb:d=>editBlock(null,+d), editb:id=>{const[w,b]=findBlock(id);editBlock(b,b.day,w)},
+  study:id=>startStudy(id), send:id=>sendToWeek(id),
+  addRow:()=>{$('#topicRows').insertAdjacentHTML('beforeend',topicRow(uid(),''));icons();$('#topicRows').lastElementChild.querySelector('input').focus()},
+  dropRow:(_,el)=>el.closest('[data-row-topic]').remove(),
+  addqt:id=>{
+    const total=Number($('#qt-'+id).value), right=Number($('#qr-'+id).value||0);
+    if(!Number.isInteger(total)||total<1||!Number.isInteger(right)||right<0||right>total) return toast('Informe as questões feitas e um número de acertos válido.');
+    db.questions.push({id:uid(),date:today(),subject:findTopic(id)[0].id,topic:id,total,right});commit();
+  },
   adds:()=>editSubject(), edits:id=>editSubject(subj(id)),
-  addt:id=>editTopic(subj(id)), editt:id=>editTopic(...findTopic(id)),
+  addt:id=>editSubject(subj(id),true),
   addn:()=>editNote(), editn:id=>editNote(db.notes.find(n=>n.id===id)),
   addg:()=>modal('Nova meta',field('Meta','text','','required'),[['Salvar',f=>{if(!f.text.trim())return false;db.goals.push({id:uid(),week,text:f.text.trim(),done:false})}]]),
   delg:id=>{db.goals=db.goals.filter(g=>g.id!==id);commit()},
@@ -660,60 +785,72 @@ const ACTIONS={
   dup:()=>{
     const prev=db.weeks[add(week,-7)]||[];
     if(!prev.length) return toast('A semana anterior está vazia.');
-    const copy=()=>prev.map(b=>({...b,id:uid(),done:false,tracked:0}));
+    const copy=()=>prev.filter(b=>!revOf(b)).map(b=>({...b,id:uid(),done:false,tracked:0,from:'',set:false}));
     if(!blocks().length){db.weeks[week]=copy();return commit()}
     modal('Duplicar semana anterior','<p>Esta semana já tem sessões.</p>',[['Adicionar às atuais',()=>{blocks().push(...copy())}],['Substituir as atuais',()=>{db.weeks[week]=copy()}]]);
   },
   reset:()=>modal('Resetar semana','<p>Matérias e tópicos serão mantidos. Desmarcar ou apagar remove também o tempo somado nestas sessões.</p>',[
     ['Só desmarcar',()=>{blocks().forEach(b=>{b.done=false;b.tracked=0})}],['Apagar as sessões',()=>{db.weeks[week]=[]}]]),
-  toggle:()=>{
-    const p=db.pomo;
-    try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}
-    if(p.end){p.left=remaining();p.end=0} else {p.end=Date.now()+remaining()*1000;p.left=0}
-    commit();
-  },
+  toggle:()=>{toggleTimer();commit()},
   stop:()=>{
     const p=db.pomo;
-    if(p.mode==='focus') credit(Math.floor((p.focus*60-remaining())/60));
-    p.end=0;p.left=0;p.mode='focus';commit();
+    if(p.kind==='free') credit(Math.floor(elapsed()/60));
+    else if(p.mode==='focus') credit(Math.floor((p.focus*60-remaining())/60));
+    p.end=0;p.left=0;p.since=0;p.acc=0;p.mode='focus';commit();
   },
-  preset:v=>{const[focus,rest]=v.split('-').map(Number);Object.assign(db.pomo,{focus,rest,mode:'focus',end:0,left:0});commit()},
-  custom:()=>modal('Personalizar Pomodoro',field('Foco (min)','focus',db.pomo.focus,'type="number" min="1" max="180" required')+field('Pausa (min)','rest',db.pomo.rest,'type="number" min="1" max="60" required'),[['Salvar',f=>{Object.assign(db.pomo,{focus:+f.focus,rest:+f.rest,mode:'focus',end:0,left:0})}]]),
-  export:()=>{
+  preset:v=>{const[focus,rest]=v.split('-').map(Number);Object.assign(db.pomo,{focus,rest,kind:'pomo',mode:'focus',end:0,left:0,since:0,acc:0});commit()},
+  custom:()=>modal('Personalizar Pomodoro',field('Foco (min)','focus',db.pomo.focus,'type="number" min="1" max="180" required')+field('Pausa (min)','rest',db.pomo.rest,'type="number" min="1" max="60" required'),[['Salvar',f=>{Object.assign(db.pomo,{focus:+f.focus,rest:+f.rest,kind:'pomo',mode:'focus',end:0,left:0,since:0,acc:0})}]]),
+  free:()=>{
+    if(db.pomo.kind==='free') return;
+    if(unsaved()) return toast('Encerre e salve o tempo atual primeiro.');
+    Object.assign(db.pomo,{kind:'free',mode:'focus',end:0,left:0,since:0,acc:0});commit();
+  },
+  export:async()=>{
+    await caderno.flush();
+    if(!user) return;
     const a=document.createElement('a');
-    a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));
+    a.href=URL.createObjectURL(new Blob([JSON.stringify({...db,caderno:caderno.dump()},null,2)],{type:'application/json'}));
     a.download=`backup-cronograma-${today()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   },
   import:()=>$('#file').click(),
   wipe:()=>modal('Apagar tudo','<p>Esta ação não pode ser desfeita.</p>',[['Apagar',()=>{db={...sample(),subjects:[],weeks:{},goals:[]}}]])
 };
-document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&user)ACTIONS[b.dataset.act](b.dataset.id)});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&user)ACTIONS[b.dataset.act](b.dataset.id,b)});
 document.addEventListener('change',async e=>{
   const el=e.target, k=el.dataset.chg, id=el.dataset.id;
   if(!k||!user) return;
-  if(k==='done') block(id).done=el.checked;
+  if(k==='done') complete(...findBlock(id),el.checked);
   if(k==='goal') db.goals.find(g=>g.id===id).done=el.checked;
   if(k==='status') findTopic(id)[1].status=el.value;
-  if(k==='check'){ const t=findTopic(id)[1], i=+el.dataset.i; t.checks[i]=el.checked; if(i===0) t.theoryDate=el.checked?today():''; }
+  if(k==='check'){ const t=findTopic(id)[1], i=+el.dataset.i; t.checks[i]=el.checked; if(i===0) t.theoryDate=el.checked?today():'';
+    else if(i>1) for(const l of Object.values(db.weeks)){ const b=l.find(b=>revOf(b)===REVIEW_DAYS[i-2]&&topicOf(b)?.[1]===t); if(b){b.done=el.checked;break} }
+  }
   if(k==='target') db.pomo.target=el.value;
   if(k==='filter') noteFilter=el.value;
   if(k==='file'){
     const f=el.files[0]; el.value=''; if(!f) return;
-    try{ const data=clean(JSON.parse(await f.text()));
-      return modal('Importar backup','<p>Os dados atuais serão substituídos pelos do arquivo.</p>',[['Importar',()=>{db=data}]]);
+    try{ const raw=JSON.parse(await f.text()), data=clean(raw), notes=Array.isArray(raw.caderno)?raw.caderno:[];
+      return modal('Importar backup',`<p>Os dados atuais serão substituídos pelos do arquivo.${notes.length?` O caderno das ${notes.length} matéria(s) do arquivo também será substituído.`:''}</p>`,[['Importar',()=>{db=data;caderno.restore(notes)}]]);
     }catch{ return toast('Arquivo de backup inválido.'); }
   }
   commit();
 });
-/* Arrastar e soltar entre dias e turnos */
-let dragged;
-document.addEventListener('dragstart',e=>{const b=e.target.closest?.('[data-block]');if(b){dragged=b.dataset.block;e.dataTransfer.setData('text/plain',dragged)}});
-document.addEventListener('dragend',()=>dragged=null);
-document.addEventListener('dragover',e=>{const z=e.target.closest?.('[data-day]');document.querySelectorAll('.over').forEach(x=>x.classList.remove('over'));if(z&&dragged){e.preventDefault();z.classList.add('over')}});
+/* Arrastar e soltar: sessões entre dias/turnos e assuntos para um dia */
+let dragged, draggedTopic;
+document.addEventListener('dragstart',e=>{
+  const b=e.target.closest?.('[data-block]'), t=e.target.closest?.('[data-topic]');
+  if(b){dragged=b.dataset.block;e.dataTransfer.setData('text/plain',dragged)}
+  if(t){draggedTopic=t.dataset.topic;e.dataTransfer.setData('text/plain',draggedTopic)}
+});
+document.addEventListener('dragend',()=>{dragged=draggedTopic=null});
+const dropZone=e=>dragged?e.target.closest?.('[data-day]'):draggedTopic?e.target.closest?.('[data-date]'):null;
+document.addEventListener('dragover',e=>{const z=dropZone(e);document.querySelectorAll('.over').forEach(x=>x.classList.remove('over'));if(z){e.preventDefault();z.classList.add('over')}});
 document.addEventListener('drop',e=>{
-  const z=e.target.closest?.('[data-day]'), b=dragged&&block(dragged);
-  if(!z||!b) return;
-  e.preventDefault(); b.day=+z.dataset.day; if(z.dataset.shift) b.shift=+z.dataset.shift; dragged=null; commit();
+  const z=dropZone(e); if(!z) return;
+  e.preventDefault();
+  if(draggedTopic) scheduleTopic(draggedTopic,z.dataset.date);
+  else { const b=findBlock(dragged)?.[1]; if(!b) return; b.day=+z.dataset.day; if(z.dataset.shift) b.shift=+z.dataset.shift; }
+  dragged=draggedTopic=null; commit();
 });
 
 tick(); setInterval(tick,500);

@@ -170,10 +170,29 @@ const caderno=(()=>{
       })();
     }]])
   });
+  /* Grava um texto vindo de fora da caixa de digitação (Promete ou backup). */
+  function write(id,content,name){
+    if(!db.updatedAt){lastSig='';save()}
+    const n=entry(id,subj(id)?.name||name);
+    n.content=content.slice(0,200000);n.dirty=true;n.state=n.conflict?'Conflito':'Pendente';
+    persist(id,n);setText(id,n.content);show(id);schedule(id);
+  }
   window.addEventListener('online',()=>{if(user) flush()});
 
   return {
     flush,
+    /* Acrescenta ao fim: nunca apaga o que já estava escrito. */
+    append(id,text){
+      if(!ready) return false;
+      const old=notes.get(id)?.content||'', next=old?old+'\n\n'+text:text;
+      if(next.length>200000) return false;
+      write(id,next);return true;
+    },
+    dump:()=>[...notes].filter(([,n])=>n.content).map(([subjectId,n])=>({subjectId,subjectName:subj(subjectId)?.name||n.name,content:n.content})),
+    restore(list){
+      for(const r of list) if(/^[\w:-]{1,64}$/.test(r?.subjectId)&&typeof r.content==='string') write(r.subjectId,r.content,String(r.subjectName||'Matéria'));
+      shape='';draw();
+    },
     has:id=>!!notes.get(id)?.content.trim(),
     render(){
       box().hidden=tab!=='semana';
