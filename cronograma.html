@@ -53,8 +53,17 @@ dialog::backdrop{background:#000b}
 dialog label{margin-bottom:8px}
 #toast{position:fixed;bottom:76px;right:16px;background:#2b3040;border:1px solid var(--ac);border-radius:10px;padding:10px 14px;z-index:9;max-width:90vw}
 [hidden]{display:none!important}
+#gate{flex:1;display:flex;align-items:center;justify-content:center;padding:16px;min-height:100vh}
+#gate .card{width:min(400px,100%);margin:0}
+#gate label{margin-bottom:10px}
+#gate input,#gate select,#gate textarea{font-size:16px}
+#gate .row button{flex:1}
+#authMsg{margin:0 0 10px;min-height:1.45em;color:var(--no)}
+#authMsg.ok{color:var(--ok)}
 @media(max-width:760px){
  body{display:block;padding-bottom:68px}
+ body.gated{padding-bottom:0}
+ #head{flex-wrap:wrap}
  aside{position:fixed;top:auto;bottom:0;left:0;right:0;width:auto;height:auto;flex-direction:row;justify-content:space-around;padding:6px;border:0;border-top:1px solid var(--line);z-index:5}
  aside b.logo{display:none}
  .nav{flex-direction:column;font-size:.7rem;padding:4px;gap:2px}
@@ -62,15 +71,31 @@ dialog label{margin-bottom:8px}
 }
 </style>
 </head>
-<body>
-<aside id="menu" aria-label="Navegação"></aside>
-<main>
+<body class="gated">
+<div id="gate">
+  <div class="card" id="boot" role="status"><p id="bootMsg">Carregando…</p><div class="row" id="bootActions" hidden><button class="primary" id="bootRetry">Tentar de novo</button><button id="bootLogout">Sair</button></div></div>
+  <div class="card" id="auth" hidden>
+    <h2>🎯 Meus Estudos</h2>
+    <div class="row" style="margin:12px 0"><button type="button" id="goLogin" class="nav" aria-current="page">Entrar</button><button type="button" id="goRegister" class="nav">Criar conta</button></div>
+    <p id="authMsg" role="alert"></p>
+    <form id="authForm" novalidate>
+      <label id="rowName" hidden>Nome<input name="name" autocomplete="name" maxlength="80"></label>
+      <label>E-mail<input name="email" type="email" autocomplete="email" maxlength="254"></label>
+      <label>Senha<input name="password" type="password" autocomplete="current-password"></label>
+      <label id="rowConfirm" hidden>Confirme a senha<input name="confirm" type="password" autocomplete="new-password"></label>
+      <div class="row"><button class="primary" id="authSubmit">Entrar</button></div>
+    </form>
+  </div>
+</div>
+<aside id="menu" aria-label="Navegação" hidden></aside>
+<main hidden>
   <div class="row between card" id="head"></div>
   <div id="view"></div>
 </main>
 <dialog id="dlg"></dialog>
 <div id="toast" role="status" hidden></div>
 
+<script src="https://cdn.jsdelivr.net/npm/axios@1.7.9/dist/axios.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script>
@@ -128,19 +153,28 @@ function clean(d){
     pomo:{focus:num(d.pomo?.focus,25)||25,rest:num(d.pomo?.rest,5)||5,target:id(d.pomo?.target||'x'),mode:d.pomo?.mode==='rest'?'rest':'focus',end:num(d.pomo?.end),left:num(d.pomo?.left)}
   };
 }
-let db, canSave=true;
-try{ const raw=localStorage.getItem(KEY); if(raw){ try{db=clean(JSON.parse(raw))}catch{localStorage.setItem(KEY+'-corrompido',raw)} } }catch{canSave=false}
-/* Dados salvos por uma versão sem sincronização contam como edição local */
-if(db&&!db.updatedAt) db.updatedAt=new Date().toISOString();
-db=db||sample();
+/* Cada conta tem o próprio cache; a chave antiga (KEY) nunca é apagada. */
+let db=null, user=null, canSave=true;
+const LAST_USER='cronograma-ultimo-usuario';
+const cacheKey=()=>`${KEY}:u${user.id}`;
+const store={
+  get(k){try{return localStorage.getItem(k)}catch{return null}},
+  set(k,v){try{localStorage.setItem(k,v);return true}catch{return false}},
+  del(k){try{localStorage.removeItem(k)}catch{}}
+};
 /* Assinatura do conteúdo: updatedAt só muda quando os dados mudam de fato */
 const sig=d=>JSON.stringify({...d,updatedAt:undefined,weeks:Object.fromEntries(Object.entries(d.weeks).filter(([,l])=>l.length).sort())});
-let lastSig=sig(db);
+let lastSig='';
+function writeCache(){
+  if(!store.set(cacheKey(),JSON.stringify(db))){ if(canSave) toast('Não foi possível salvar neste aparelho. Exporte um backup.'); canSave=false; }
+}
 function save(){
+  if(!user) return;
   const now=sig(db);
   if(now!==lastSig){lastSig=now;db.updatedAt=new Date().toISOString();scheduleSync()}
-  try{localStorage.setItem(KEY,JSON.stringify(db))}catch{ if(canSave) toast('Não foi possível salvar. Exporte um backup.'); canSave=false; } }
-function commit(){ save(); render(); }
+  writeCache();
+}
+function commit(){ if(!user) return; save(); render(); }
 
 /* ========== Cálculos ========== */
 let tab='semana', week=monday(today()), noteFilter='', charts=[];
@@ -228,7 +262,7 @@ const TABS=[['semana','calendar-days','Semana'],['materias','book-open','Matéri
 function header(){
   const e=db.exam, left=e.date?Math.round((parse(e.date)-parse(today()))/864e5):null;
   $('#head').innerHTML=`<div><b>${esc(e.name)}</b><div class="mut">${left===null?'Defina a data da prova':left>1?`Faltam ${left} dias`:left===1?'Falta 1 dia':left===0?'É hoje. Boa prova!':'A data já passou'}</div></div>
-    <div class="row"><button data-act="sync" id="syncStatus" aria-live="polite">${esc(syncLabel)}</button><span>🔥 ${streak()} dia(s) de ofensiva</span><button data-act="exam">${ic('flag')} Prova</button></div>`;
+    <div class="row"><button data-act="sync" id="syncStatus" aria-live="polite">${esc(syncLabel)}</button><span>🔥 ${streak()} dia(s) de ofensiva</span><button data-act="exam">${ic('flag')} Prova</button><button data-act="logout" title="${esc(user.email)}">${ic('log-out')} Sair</button></div>`;
 }
 const VIEWS={
   semana(){
@@ -303,12 +337,10 @@ const VIEWS={
       ${db.notes.filter(n=>!noteFilter||n.subject===noteFilter).slice().reverse().map(n=>`<div class="topic"><div class="row between"><span class="mut">${esc(subj(n.subject)?.name||'Geral')}${n.date?' · '+br(n.date):''}</span><button class="icon" data-act="editn" data-id="${n.id}" aria-label="Editar nota">${ic('pencil')}</button></div><div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(n.text)}</div></div>`).join('')||'<p class="mut">Nenhuma anotação.</p>'}</div>`;
   },
   config(){
-    return `<div class="card"><h2>Configurações e backup</h2><p class="mut">Os dados ficam só neste navegador. Exporte um backup de tempos em tempos.</p>
-    <div class="row"><button class="primary" data-act="export">${ic('download')} Exportar backup .json</button><button data-act="import">${ic('upload')} Importar backup .json</button><input type="file" id="file" accept=".json,application/json" data-chg="file" hidden></div></div>
+    return `<div class="card"><h2>Configurações e backup</h2><p class="mut">Conta: ${esc(user.name)} (${esc(user.email)}). Os dados são salvos na sua conta e uma cópia fica neste aparelho.</p>
+    <div class="row"><button class="primary" data-act="export">${ic('download')} Exportar backup .json</button><button data-act="import">${ic('upload')} Importar backup .json</button><input type="file" id="file" accept=".json,application/json" data-chg="file" hidden>${store.get(KEY)?`<button data-act="legacy">Importar dados antigos deste navegador</button>`:''}</div></div>
     <div class="card"><h3>Sincronização com MySQL</h3>
-    <label>URL da API<input data-chg="surl" type="url" value="${esc(cfg.url)}"></label>
-    <label>Token da API (o mesmo API_TOKEN do .env)<input data-chg="stoken" type="password" value="${esc(cfg.token)}" autocomplete="off"></label>
-    <label class="row" style="margin:10px 0"><input type="checkbox" data-chg="sauto" ${cfg.auto?'checked':''}> Sincronizar automaticamente</label>
+    <p class="mut">Automática a cada alteração. Use os botões para forçar.</p>
     <div class="row"><button class="primary" data-act="sync">Sincronizar agora</button><button data-act="push">Enviar para MySQL (Push)</button><button data-act="pull">Baixar do MySQL (Pull)</button></div>
     <p class="mut">${esc(syncDetail)}</p></div>
     <div class="card"><h3>Começar do zero</h3><p class="mut">Apaga os exemplos e todos os seus registros.</p><button data-act="wipe">${ic('trash-2')} Apagar tudo</button></div>`;
@@ -334,6 +366,7 @@ function drawCharts(){
 }
 function icons(){ window.lucide?.createIcons(); }
 function render(){
+  if(!user) return;
   charts.forEach(c=>c.destroy()); charts=[];
   $('#menu').innerHTML='<b class="logo">🎯 Meus Estudos</b>'+TABS.map(([id,i,t])=>`<button class="nav" data-act="tab" data-id="${id}" ${tab===id?'aria-current="page"':''}>${ic(i)}<span>${t}</span></button>`).join('');
   header();
@@ -361,6 +394,7 @@ function beep(){
   o.connect(g); g.connect(audio.destination); o.frequency.value=880; g.gain.value=.15; o.start(); o.stop(audio.currentTime+.6);
 }
 function tick(){
+  if(!user){document.title='Cronograma de Estudos';return}
   const p=db.pomo;
   if(p.end){
     if(!remaining()){
@@ -376,99 +410,238 @@ function tick(){
 }
 
 /* ========== Sincronização ========== */
-const CFG_KEY='cronograma-sync-config';
+/* A sessão vai no cookie HttpOnly (o JavaScript não o lê); o token CSRF vai no cabeçalho. */
+const http=axios.create({timeout:15000,withCredentials:true});
+let csrf='';
+http.interceptors.request.use(c=>{ if(csrf&&c.method!=='get') c.headers['X-CSRF-Token']=csrf; return c; });
+const errorText=e=>e.response?.data?.error||(e.response?'Erro '+e.response.status:'Servidor inacessível. Verifique a conexão.');
 /* base: versão do banco vista por último; local: updatedAt local já sincronizado */
-let cfg={url:'http://localhost:3001',token:'',auto:false,base:null,local:''};
-try{Object.assign(cfg,JSON.parse(localStorage.getItem(CFG_KEY))||{})}catch{}
-const saveCfg=()=>{try{localStorage.setItem(CFG_KEY,JSON.stringify(cfg))}catch{}};
-let syncLabel='⚪ Offline / Só local', syncDetail='', syncTimer, busy=false;
+let cfg={base:null,local:''};
+const cfgKey=()=>`cronograma-sync:u${user.id}`;
+const saveCfg=()=>store.set(cfgKey(),JSON.stringify(cfg));
+/* epoch muda a cada entrada/saída: respostas de uma sessão anterior são descartadas */
+let syncLabel='⚪ Carregando', syncDetail='', syncTimer, busy=false, epoch=0;
 const when=v=>v?new Date(v).toLocaleString('pt-BR'):'nunca';
 const dirty=()=>db.updatedAt!==''&&db.updatedAt!==cfg.local;
 function status(label,detail=''){
   syncLabel=label;syncDetail=detail;
   const el=$('#syncStatus'); if(el){el.textContent=label;el.title=detail}
-  if(tab==='config'&&!$('#dlg').open&&!document.activeElement?.matches('input')) render();
+  if(user&&tab==='config'&&!$('#dlg').open&&!document.activeElement?.matches('input')) render();
 }
-function scheduleSync(){
-  status('⚪ Offline / Só local','Há alterações salvas só neste navegador.');
+function scheduleSync(delay=1500){
+  status('🟡 Alterações pendentes','Salvas neste aparelho; serão enviadas à sua conta.');
   clearTimeout(syncTimer);
-  if(cfg.auto) syncTimer=setTimeout(()=>runSync('auto'),3000);
-}
-async function api(path,options={}){
-  const res=await fetch(cfg.url.replace(/\/+$/,'')+path,{...options,signal:AbortSignal.timeout(8000),
-    headers:{'Content-Type':'application/json','X-API-Token':cfg.token}});
-  const body=await res.json().catch(()=>({}));
-  if(!res.ok) throw Object.assign(new Error(body.error||'HTTP '+res.status),{status:res.status});
-  return body;
+  syncTimer=setTimeout(()=>runSync('auto'),delay);
 }
 function done(version,localAt){
   cfg.base=version;cfg.local=localAt;saveCfg();
-  if(db.updatedAt===localAt) status('🟢 Sincronizado','Versão do banco: '+when(version));
+  if(db.updatedAt===localAt) status('🟢 Sincronizado',version?'Versão do banco: '+when(version):'Conta nova: será salva na primeira alteração.');
   else scheduleSync();
 }
 async function send(base,force){
+  const run=epoch;
   const snapshot=structuredClone(db);
   if(!snapshot.updatedAt) snapshot.updatedAt=db.updatedAt=new Date().toISOString();
-  const r=await api('/api/cronograma',{method:'PUT',body:JSON.stringify({payload:snapshot,baseUpdatedAt:base,force})});
-  done(r.updated_at,snapshot.updatedAt);
-  try{localStorage.setItem(KEY,JSON.stringify(db))}catch{}
+  const {data}=await http.put('/api/cronograma',{payload:snapshot,baseUpdatedAt:base,force});
+  if(run!==epoch) return;
+  done(data.updated_at,snapshot.updatedAt);
+  writeCache();
 }
 function apply(remote){
   const data=clean(remote.payload); /* lança erro antes de tocar no cache se o conteúdo for inválido */
-  try{localStorage.setItem(KEY+'-antes-do-pull',JSON.stringify(db))}catch{}
+  store.set(cacheKey()+'-antes-do-pull',JSON.stringify(db));
   db=data;if(!db.updatedAt) db.updatedAt=remote.updated_at;
   lastSig=sig(db);clearTimeout(syncTimer);
-  try{localStorage.setItem(KEY,JSON.stringify(db))}catch{toast('Baixado, mas não foi possível gravar no navegador.')}
+  writeCache();
   done(remote.updated_at,db.updatedAt);
   render();
 }
 function ask(title,remote,label,action){
   const newer=Date.parse(remote.payload?.updatedAt)>Date.parse(db.updatedAt);
-  modal(title,`<p>Banco: ${esc(when(remote.updated_at))}<br>Este navegador: ${esc(when(db.updatedAt))}</p><p>${newer?'O banco tem a edição mais recente.':'Este navegador tem a edição mais recente.'} O lado substituído perde as diferenças. Se precisar, cancele e exporte um backup.</p>`,
+  modal(title,`<p>Banco: ${esc(when(remote.updated_at))}<br>Este aparelho: ${esc(when(db.updatedAt))}</p><p>${newer?'O banco tem a edição mais recente.':'Este aparelho tem a edição mais recente.'} O lado substituído perde as diferenças. Se precisar, cancele e exporte um backup.</p>`,
     [[label,()=>{runSync(action,true)}]]);
 }
-/* mode: auto | manual | push | pull */
+/* mode: auto | manual | push | pull. Retorna true se conseguiu falar com o banco. */
 async function runSync(mode,confirmed=false){
-  if(busy){ if(mode==='auto') scheduleSync(); return; }
+  if(!user) return false;
+  if(busy){ if(mode==='auto') scheduleSync(); return false; }
+  const run=epoch;
   busy=true;clearTimeout(syncTimer);status('🔵 Sincronizando');
   try{
     const before=db.updatedAt;
-    const remote=await api('/api/cronograma'); /* {payload:null, updated_at:null} se vazio */
+    const {data:remote}=await http.get('/api/cronograma'); /* {payload:null, updated_at:null} se vazio */
+    if(run!==epoch) return false;
+    if(remote.userId!==user.id){location.reload();return false} /* outra conta entrou em outra aba */
     const changed=remote.updated_at!==cfg.base;
-    const conflict=()=>{status('🔴 Erro','Conflito: o banco e o navegador mudaram. Clique para resolver.')};
+    const conflict=()=>{status('🔴 Conflito','O banco e este aparelho mudaram. Clique para resolver.')};
     if(mode==='push'){
       if(remote.payload&&changed&&!confirmed){conflict();ask('Sobrescrever o banco?',remote,'Enviar mesmo assim','push')}
       else await send(remote.updated_at,false);
     }else if(mode==='pull'){
-      if(!remote.payload){status('⚪ Offline / Só local','O banco ainda está vazio.');toast('Não há nada no banco.')}
-      else if(dirty()&&!confirmed){status('⚪ Offline / Só local');ask('Substituir os dados deste navegador?',remote,'Baixar mesmo assim','pull')}
+      if(!remote.payload){done(null,db.updatedAt);toast('Não há nada no banco.')}
+      else if(dirty()&&!confirmed){status('🟡 Alterações pendentes');ask('Substituir os dados deste aparelho?',remote,'Baixar mesmo assim','pull')}
       else apply(remote);
     }else if(!remote.payload){
-      if(db.updatedAt) await send(null,false); else status('⚪ Offline / Só local','Nada para enviar ainda.');
+      if(db.updatedAt) await send(null,false); else done(null,'');
     }else if(!changed){
       if(dirty()) await send(cfg.base,false); else done(remote.updated_at,db.updatedAt);
+    }else if(sig(clean(remote.payload))===sig(db)){
+      done(remote.updated_at,db.updatedAt); /* mesmo conteúdo: não há conflito */
     }else if(!dirty()&&db.updatedAt===before&&!$('#dlg').open){
       apply(remote);
     }else{
       conflict();
-      if(mode==='manual') modal('Conflito de versões',`<p>Banco: ${esc(when(remote.updated_at))}<br>Este navegador: ${esc(when(db.updatedAt))}</p><p>${Date.parse(remote.payload.updatedAt)>Date.parse(db.updatedAt)?'O banco tem a edição mais recente.':'Este navegador tem a edição mais recente.'} Qual versão manter?</p>`,
-        [['Manter este navegador',()=>{runSync('push',true)}],['Usar a do banco',()=>{runSync('pull',true)}]]);
+      if(mode==='manual') modal('Conflito de versões',`<p>Banco: ${esc(when(remote.updated_at))}<br>Este aparelho: ${esc(when(db.updatedAt))}</p><p>${Date.parse(remote.payload.updatedAt)>Date.parse(db.updatedAt)?'O banco tem a edição mais recente.':'Este aparelho tem a edição mais recente.'} Qual versão manter?</p>`,
+        [['Manter este aparelho',()=>{runSync('push',true)}],['Usar a do banco',()=>{runSync('pull',true)}]]);
       else toast('Conflito de sincronização. Clique no indicador de status.');
     }
+    return true;
   }catch(e){
-    if(e.name==='TypeError'||e.name==='TimeoutError') status('⚪ Offline / Só local','Servidor inacessível. Os dados continuam no navegador.');
-    else status('🔴 Erro',e.status===409?'O banco mudou durante o envio. Sincronize de novo.':e.message);
+    if(run!==epoch) return false;
+    const code=e.response?.status;
+    if(code===401){ leave('Sua sessão expirou. Entre novamente.'); return false; }
+    if(code===403&&e.response.data?.code==='CSRF'){ await renewCsrf(run); return false; }
+    if(!e.response&&e.isAxiosError){ status('⚪ Offline','Sem conexão com o servidor. Os dados continuam neste aparelho.'); clearTimeout(syncTimer); syncTimer=setTimeout(()=>runSync('auto'),15000); }
+    else if(code===409) scheduleSync();
+    else status('🔴 Erro',errorText(e));
     if(mode!=='auto') toast(syncDetail);
-  }finally{busy=false}
+    return false;
+  }finally{ if(run===epoch) busy=false; }
 }
-window.addEventListener('online',()=>{if(cfg.auto) runSync('auto')});
+async function renewCsrf(run){
+  try{
+    const {data}=await http.get('/api/me');
+    if(run!==epoch) return;
+    if(data.user.id!==user.id) return location.reload();
+    csrf=data.csrfToken;scheduleSync();
+  }catch(e){
+    if(run===epoch&&e.response?.status===401) leave('Sua sessão expirou. Entre novamente.');
+  }
+}
+window.addEventListener('online',()=>{if(user) runSync('auto')});
+/* Ao voltar para a aba (ex.: no celular), busca o que mudou em outro aparelho */
+document.addEventListener('visibilitychange',()=>{if(user&&!document.hidden&&!$('#dlg').open) runSync('auto')});
+/* Saída ou troca de conta em outra aba */
+window.addEventListener('storage',e=>{
+  if(!user||e.key!==LAST_USER) return;
+  let other=null; try{other=JSON.parse(e.newValue)}catch{}
+  if(other?.id!==user.id) location.reload();
+});
+
+/* ========== Autenticação ========== */
+function show(screen){ /* 'boot' | 'auth' | 'app' */
+  const app=screen==='app';
+  $('#gate').hidden=app; $('#menu').hidden=!app; $('main').hidden=!app;
+  $('#boot').hidden=screen!=='boot'; $('#auth').hidden=screen!=='auth';
+  document.body.classList.toggle('gated',!app);
+}
+function bootMessage(text,retry){
+  show('boot'); $('#bootMsg').textContent=text; $('#bootActions').hidden=!retry;
+}
+let registering=false;
+function authMode(register){
+  registering=register;
+  $('#rowName').hidden=$('#rowConfirm').hidden=!register;
+  $('#authSubmit').textContent=register?'Criar conta':'Entrar';
+  $('#authForm').password.autocomplete=register?'new-password':'current-password';
+  [['#goLogin',!register],['#goRegister',register]].forEach(([id,on])=>on?$(id).setAttribute('aria-current','page'):$(id).removeAttribute('aria-current'));
+  authMsg('');
+}
+function authMsg(text,ok=false){const el=$('#authMsg');el.textContent=text;el.className=ok?'ok':''}
+function leave(message='',ok=false){
+  epoch++;clearTimeout(syncTimer);busy=false;csrf='';
+  if($('#dlg').open) $('#dlg').close();
+  charts.forEach(c=>c.destroy()); charts=[];
+  user=null;db=null;noteFilter='';
+  $('#view').innerHTML='';$('#head').innerHTML='';$('#dlg').innerHTML='';$('#toast').hidden=true;
+  $('#authForm').reset();authMode(false);authMsg(message,ok);show('auth');
+}
+async function enter(session){
+  const run=++epoch;
+  user=session.user;csrf=session.csrfToken||'';busy=false;
+  store.set(LAST_USER,JSON.stringify(user));
+  cfg={base:null,local:''};
+  try{Object.assign(cfg,JSON.parse(store.get(cfgKey()))||{})}catch{}
+  const raw=store.get(cacheKey());
+  let cached=null;
+  if(raw){ try{cached=clean(JSON.parse(raw))}catch{store.set(cacheKey()+'-corrompido',raw)} }
+  if(!cached) cfg={base:null,local:''};
+  db=cached||sample();lastSig=sig(db);
+  tab='semana';week=monday(today());noteFilter='';
+  if(cached){ show('app'); render(); return runSync('auto'); }
+  /* Sem cópia neste aparelho: só mostra o app depois de consultar o banco */
+  bootMessage('Carregando seu cronograma…');
+  const ok=await runSync('auto');
+  if(run!==epoch) return;
+  if(ok){ show('app'); render(); }
+  else { const failed=syncDetail; epoch++; clearTimeout(syncTimer); user=null; db=null; bootMessage('Não foi possível carregar seu cronograma. '+failed,true); }
+}
+async function boot(){
+  bootMessage('Carregando…');
+  try{
+    const {data}=await http.get('/api/me');
+    await enter(data);
+  }catch(e){
+    if(e.response?.status===401) return leave();
+    let last=null; try{last=JSON.parse(store.get(LAST_USER))}catch{}
+    if(!e.response&&last&&store.get(`${KEY}:u${last.id}`)) return enter({user:last}); /* sem conexão: usa a cópia local */
+    bootMessage(errorText(e),true);
+  }
+}
+async function logout(){
+  /* tenta enviar o que falta antes de sair */
+  for(let i=0;i<50&&busy;i++) await new Promise(r=>setTimeout(r,100));
+  if(!user) return;
+  if(dirty()) await runSync('auto');
+  if(!user) return;
+  if(dirty()) return modal('Sair da conta','<p>Há alterações ainda não enviadas. Elas ficam guardadas neste aparelho e serão enviadas quando você entrar de novo.</p>',[['Sair mesmo assim',()=>{endSession(true)}]]);
+  await endSession(false);
+}
+async function endSession(keepCache){
+  try{
+    if(!csrf) csrf=(await http.get('/api/me')).data.csrfToken;
+    await http.post('/api/logout',{});
+  }catch(e){
+    if(e.response?.status!==401) return user?toast('Não foi possível sair: '+errorText(e)):bootMessage(errorText(e),true);
+  }
+  if(user&&!keepCache) [cacheKey(),cacheKey()+'-antes-do-pull',cfgKey()].forEach(store.del);
+  store.del(LAST_USER);
+  leave('Você saiu da conta.',true);
+}
+$('#goLogin').onclick=()=>authMode(false);
+$('#goRegister').onclick=()=>authMode(true);
+$('#bootRetry').onclick=()=>boot();
+$('#bootLogout').onclick=()=>{csrf='';endSession(true)};
+$('#authForm').onsubmit=async e=>{
+  e.preventDefault();
+  const f=Object.fromEntries(new FormData(e.target));
+  const name=f.name.trim(), email=f.email.trim(), password=f.password;
+  if(registering&&name.length<2) return authMsg('Informe seu nome.');
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return authMsg('Informe um e-mail válido.');
+  if(!password) return authMsg('Informe a senha.');
+  if(registering&&(password.length<8||new TextEncoder().encode(password).length>72)) return authMsg('A senha precisa ter de 8 a 72 caracteres.');
+  if(registering&&password!==f.confirm) return authMsg('As senhas não conferem.');
+  const button=$('#authSubmit');button.disabled=true;authMsg('Aguarde…',true);
+  try{
+    const {data}=await http.post(registering?'/api/register':'/api/login',registering?{name,email,password}:{email,password});
+    const created=registering;
+    e.target.reset();authMsg('');
+    await enter(data);
+    if(user) toast(created?'Conta criada com sucesso!':`Bem-vindo(a), ${user.name}!`);
+  }catch(err){ authMsg(errorText(err)); }
+  finally{ button.disabled=false; }
+};
 
 /* ========== Eventos ========== */
 const findTopic=id=>{for(const s of db.subjects){const t=s.topics.find(t=>t.id===id);if(t)return[s,t]}return[]};
 const block=id=>blocks().find(b=>b.id===id);
 const ACTIONS={
-  sync:()=>{ if(!cfg.token){tab='config';render();return toast('Informe o token da API.')} runSync('manual') },
+  sync:()=>runSync('manual'),
   push:()=>runSync('push'), pull:()=>runSync('pull'),
+  logout:()=>logout(),
+  legacy:()=>modal('Importar dados antigos','<p>São os dados salvos neste navegador antes do login existir. Importe apenas se forem seus: eles substituem o cronograma desta conta.</p>',[['Importar',()=>{
+    try{db=clean(JSON.parse(store.get(KEY)))}catch{toast('Os dados antigos não puderam ser lidos.')}
+  }]]),
   tab:id=>{tab=id;render()},
   prev:()=>{week=add(week,-7);render()},
   next:()=>{week=add(week,7);render()},
@@ -513,13 +686,10 @@ const ACTIONS={
   import:()=>$('#file').click(),
   wipe:()=>modal('Apagar tudo','<p>Esta ação não pode ser desfeita.</p>',[['Apagar',()=>{db={...sample(),subjects:[],weeks:{},goals:[]}}]])
 };
-document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)ACTIONS[b.dataset.act](b.dataset.id)});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&user)ACTIONS[b.dataset.act](b.dataset.id)});
 document.addEventListener('change',async e=>{
   const el=e.target, k=el.dataset.chg, id=el.dataset.id;
-  if(!k) return;
-  if(k==='surl'||k==='stoken'){ /* outro servidor: esquece a versão conhecida */
-    cfg[k==='surl'?'url':'token']=el.value.trim(); if(k==='surl'){cfg.base=null;cfg.local=''} saveCfg(); return; }
-  if(k==='sauto'){cfg.auto=el.checked;saveCfg();if(cfg.auto) runSync('auto');return}
+  if(!k||!user) return;
   if(k==='done') block(id).done=el.checked;
   if(k==='goal') db.goals.find(g=>g.id===id).done=el.checked;
   if(k==='status') findTopic(id)[1].status=el.value;
@@ -545,9 +715,8 @@ document.addEventListener('drop',e=>{
   e.preventDefault(); b.day=+z.dataset.day; if(z.dataset.shift) b.shift=+z.dataset.shift; dragged=null; commit();
 });
 
-render(); tick(); setInterval(tick,500);
-if(cfg.auto) runSync('auto');
-if(!canSave) toast('Este ambiente bloqueia o salvamento. Baixe o arquivo e abra no navegador.');
+tick(); setInterval(tick,500);
+boot();
 </script>
 </body>
 </html>

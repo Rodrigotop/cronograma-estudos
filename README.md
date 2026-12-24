@@ -1,41 +1,43 @@
-# Cronograma com sincronização MySQL
+# Cronograma de Estudos (vários usuários)
 
-Requisitos: Node.js 20.12 ou mais novo e MySQL 8. Coloque os arquivos na mesma pasta.
+Node.js 20.12+ e MySQL 8. O mesmo servidor entrega o app (`/`) e a API (`/api`).
 
-## 1. Banco
-Abra o `schema.sql`, descomente as duas linhas do usuário, troque a senha e rode:
+## Atualizar o Railway (nesta ordem)
+1. No app **antigo**, clique em **Sincronizar agora** em cada aparelho e exporte um backup `.json`.
+2. No MySQL do Railway, rode `migration.sql` (uma vez).
+3. Publique o código novo (o Railway faz o deploy a partir do GitHub).
+4. Abra o app e crie a sua conta.
+5. Troque o e-mail em `vincular-dados-antigos.sql` e rode no MySQL. Recarregue o app.
+6. Depois de conferir os dados, a variável `API_TOKEN` pode ser removida.
 
-    mysql -u root -p < schema.sql
+## Variáveis de ambiente
+As mesmas de banco que você já usa (`DB_*` ou `MYSQL*`). `PORT` vem do Railway.
+Não há segredo novo: cada sessão usa um token aleatório, e o banco guarda só o hash.
+`APP_ORIGIN` é opcional (ver `.env.example`).
 
-No PowerShell: `Get-Content schema.sql | mysql -u root -p`
+## API
+| Método | Rota | Proteção |
+| --- | --- | --- |
+| POST | `/api/register` | origem + limite de tentativas |
+| POST | `/api/login` | origem + limite de tentativas |
+| POST | `/api/logout` | cookie + CSRF |
+| GET | `/api/me` | cookie |
+| GET | `/api/cronograma` | cookie |
+| PUT | `/api/cronograma` | cookie + CSRF |
+| GET | `/api/health` | pública |
 
-## 2. Arquivo `.env`
-Crie na mesma pasta:
+## Rodar no computador
+    mysql -u root -p estudos_db < schema.sql   # banco novo
+    cp .env.example .env                       # ajuste os valores
+    npm ci
+    npm start
 
-    DB_HOST=127.0.0.1
-    DB_PORT=3306
-    DB_USER=estudos
-    DB_PASSWORD=a-senha-que-voce-escolheu
-    DB_NAME=estudos_db
-    PORT=3001
-    API_TOKEN=um-texto-longo-e-aleatorio
+Abra http://localhost:3001 (abrir o arquivo `.html` direto não funciona mais).
 
-Para gerar o token: `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`
+## Voltar atrás
+Publique novamente o commit anterior e mantenha o `API_TOKEN`. A migração só acrescenta
+tabelas e uma coluna, e o registro `default` continua intacto (alterações feitas depois
+em contas novas não aparecem no app antigo).
 
-Não compartilhe nem versione o `.env`.
-
-## 3. Servidor
-
-    npm init -y
-    npm i express cors mysql2
-    node server.js
-
-## 4. App
-Abra `cronograma.html` no navegador, vá em **Backup**, informe a URL e o token
-e clique em **Sincronizar agora**.
-
-## Cuidados
-- Exporte um backup `.json` antes da primeira sincronização.
-- O token fica salvo no `localStorage` e não entra no backup.
-- O servidor só escuta em `127.0.0.1`. Para acessar de outro aparelho será
-  preciso HTTPS e autenticação por usuário.
+## Limitações
+Não há recuperação de senha por e-mail. O limite de tentativas fica em memória.

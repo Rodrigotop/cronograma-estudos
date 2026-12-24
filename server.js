@@ -3,8 +3,8 @@ const express = require('express');
 const cors = require('cors');
 const mysql = require('mysql2/promise');
 require('dotenv').config()
-const crypto = require('node:crypto');
 const path = require('node:path');
+const createAuth = require('./auth');
 
 // Lê o .env sem dependência extra (Node 20.12+). Sem o arquivo, usa o ambiente.
 try { process.loadEnvFile(path.join(__dirname, '.env')); }
@@ -17,43 +17,52 @@ const {
   DB_PASSWORD = process.env.MYSQLPASSWORD,
   DB_NAME = process.env.MYSQLDATABASE || 'railway',
   PORT = '3001',
-  API_TOKEN
+  APP_ORIGIN = ''
 } = process.env;
-if (!DB_USER || DB_PASSWORD === undefined || !API_TOKEN || API_TOKEN.length < 16) {
-  console.error('Defina DB_USER, DB_PASSWORD e API_TOKEN (16+ caracteres) no .env.');
+if (!DB_USER || DB_PASSWORD === undefined) {
+  console.error('Defina DB_USER e DB_PASSWORD (ou MYSQLUSER e MYSQLPASSWORD).');
   process.exit(1);
 }
 
-const USER_KEY = 'default'; // troque pela identidade autenticada quando houver vários usuários
 const pool = mysql.createPool({
   host: DB_HOST, port: Number(DB_PORT), user: DB_USER, password: DB_PASSWORD, database: DB_NAME,
   timezone: 'Z', connectionLimit: 5
 });
+const auth = createAuth(pool);
 
 const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1); // o Railway termina o HTTPS antes de chegar aqui
 
+app.use((req, res, next) => {
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin' });
+  next();
+});
 
-
-
+// O app é servido por este mesmo servidor, então não precisa de CORS.
+// APP_ORIGIN (opcional) libera outros endereços, separados por vírgula.
+const allowedOrigins = APP_ORIGIN.split(',').map(o => o.trim().replace(/\/+$/, '')).filter(Boolean);
 app.use(cors({
-  // "null" é a origem de páginas abertas como arquivo; por isso o token é obrigatório.
-  origin(origin, cb) {
-    cb(null, !origin || origin === 'null' || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin));
-  },
-  methods: ['GET', 'PUT'],
-  allowedHeaders: ['Content-Type', 'X-API-Token']
+  origin: allowedOrigins.length ? allowedOrigins : false,
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT'],
+  allowedHeaders: ['Content-Type', 'X-CSRF-Token']
 }));
 
-const hash = v => crypto.createHash('sha256').update(String(v)).digest();
+// Recusa requisições de escrita vindas de outros sites.
 app.use('/api', (req, res, next) => {
-  if (crypto.timingSafeEqual(hash(req.get('X-API-Token') || ''), hash(API_TOKEN))) return next();
-  res.status(401).json({ error: 'Token inválido.' });
+  res.set('Cache-Control', 'no-store');
+  const origin = req.get('Origin');
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || !origin || allowedOrigins.includes(origin)) return next();
+  try { if (new URL(origin).host === req.get('host')) return next(); } catch { /* origem inválida */ }
+  res.status(403).json({ error: 'Origem não permitida.' });
 });
-app.use(express.json({ limit: '5mb' }));
 
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'cronograma.html'));
 });
+
+app.use('/api', auth.router);
 
 const route = fn => (req, res, next) => fn(req, res).catch(next);
 const iso = d => (d ? new Date(d).toISOString() : null);
@@ -69,36 +78,36 @@ function isCronograma(p) {
 }
 
 app.get('/api/health', route(async (req, res) => {
-  const [db] = await pool.query('SELECT DATABASE() AS banco');
-  const [tables] = await pool.query('SHOW TABLES');
-
-  res.json({
-    ok: true,
-    banco: db[0].banco,
-    tabelas: tables
-  });
+  await pool.query('SELECT 1');
+  res.json({ ok: true });
 }));
 
-app.get('/api/cronograma', route(async (req, res) => {
+// O usuário vem sempre de req.session (nunca do corpo, da URL ou de cabeçalhos).
+app.get('/api/cronograma', auth.requireAuth, route(async (req, res) => {
+  const userId = req.session.user.id;
   const [rows] = await pool.execute(
-    'SELECT payload, updated_at FROM cronograma_sync WHERE user_key = ?', [USER_KEY]);
-  if (!rows.length) return res.json({ payload: null, updated_at: null });
+    'SELECT payload, updated_at FROM cronograma_sync WHERE user_id = ?', [userId]);
+  if (!rows.length) return res.json({ userId, payload: null, updated_at: null });
   const { payload, updated_at } = rows[0];
   res.json({
+    userId,
     payload: typeof payload === 'string' ? JSON.parse(payload) : payload, // MariaDB devolve texto
     updated_at: iso(updated_at)
   });
 }));
 
-app.put('/api/cronograma', route(async (req, res) => {
+app.put('/api/cronograma', auth.requireAuth, auth.requireCsrf, express.json({ limit: '5mb' }), route(async (req, res) => {
+  const userId = req.session.user.id;
   const { payload, baseUpdatedAt = null, force = false } = req.body || {};
   if (!isCronograma(payload)) return res.status(400).json({ error: 'Cronograma em formato inválido.' });
 
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
+    // Trava o usuário: duas gravações dele ao mesmo tempo são feitas em fila.
+    await conn.execute('SELECT id FROM users WHERE id = ? FOR UPDATE', [userId]);
     const [rows] = await conn.execute(
-      'SELECT updated_at FROM cronograma_sync WHERE user_key = ? FOR UPDATE', [USER_KEY]);
+      'SELECT updated_at FROM cronograma_sync WHERE user_id = ? FOR UPDATE', [userId]);
     const current = rows.length ? iso(rows[0].updated_at) : null;
     if (force !== true && current !== baseUpdatedAt) {
       await conn.rollback();
@@ -106,10 +115,16 @@ app.put('/api/cronograma', route(async (req, res) => {
     }
     // Garante que cada versão tenha um horário maior que a anterior.
     const now = new Date(Math.max(Date.now(), current ? Date.parse(current) + 1 : 0));
-    await conn.execute(
-      `INSERT INTO cronograma_sync (user_key, payload, updated_at) VALUES (?, ?, ?)
-       ON DUPLICATE KEY UPDATE payload = VALUES(payload), updated_at = VALUES(updated_at)`,
-      [USER_KEY, JSON.stringify(payload), now]);
+    if (rows.length) {
+      await conn.execute(
+        'UPDATE cronograma_sync SET payload = ?, updated_at = ? WHERE user_id = ?',
+        [JSON.stringify(payload), now, userId]);
+    } else {
+      // user_key continua existindo por compatibilidade com a tabela antiga.
+      await conn.execute(
+        'INSERT INTO cronograma_sync (user_id, user_key, payload, updated_at) VALUES (?, ?, ?, ?)',
+        [userId, `user:${userId}`, JSON.stringify(payload), now]);
+    }
     await conn.commit();
     res.json({ ok: true, updated_at: now.toISOString() });
   } catch (e) {
@@ -126,5 +141,4 @@ app.use((err, req, res, next) => {
   res.status(status).json({ error: status === 500 ? 'Erro no servidor ou no MySQL. Veja o terminal.' : 'Requisição inválida.' });
 });
 
-// Só aceita conexões desta máquina.
 app.listen(Number(PORT), '0.0.0.0', () => console.log(`API em http://0.0.0.0:${PORT}`));
