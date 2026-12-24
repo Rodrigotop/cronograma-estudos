@@ -1,5 +1,5 @@
 'use strict';
-/* Cadastro, login, sessões em cookie HttpOnly e proteção CSRF. */
+/* Login, sessões em cookie HttpOnly e proteção CSRF. */
 const crypto = require('node:crypto');
 const express = require('express');
 const bcrypt = require('bcryptjs');
@@ -84,33 +84,11 @@ module.exports = function createAuth(pool) {
   const loginLimit = limit(10, 15 * 60 * 1000, req => req.ip + '|' + emailOf(req));
   const ipLimit = limit(50, 15 * 60 * 1000, req => req.ip);
 
-  // bcrypt só considera os primeiros 72 bytes, por isso o limite máximo.
-  const validPassword = p => typeof p === 'string' && p.length >= 8 && Buffer.byteLength(p) <= 72;
   const validEmail = e => e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
   const onlyJson = (req, res, next) =>
     req.is('application/json') ? next() : res.status(415).json({ error: 'Envie os dados em JSON.' });
 
   /* ---------- Rotas ---------- */
-  router.post('/register', onlyJson, json, ipLimit, route(async (req, res) => {
-    const name = String(req.body?.name || '').trim();
-    const email = emailOf(req);
-    const password = req.body?.password;
-    if (name.length < 2 || name.length > 80) return res.status(400).json({ error: 'Informe um nome de 2 a 80 caracteres.' });
-    if (!validEmail(email)) return res.status(400).json({ error: 'Informe um e-mail válido.' });
-    if (!validPassword(password)) return res.status(400).json({ error: 'A senha precisa ter de 8 a 72 caracteres.' });
-
-    let result;
-    try {
-      [result] = await pool.execute(
-        'INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)',
-        [name, email, await bcrypt.hash(password, ROUNDS)]);
-    } catch (e) {
-      if (e.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'Este e-mail já está cadastrado.' });
-      throw e;
-    }
-    res.status(201).json(await startSession(req, res, { id: result.insertId, name, email }));
-  }));
-
   router.post('/login', onlyJson, json, ipLimit, loginLimit, route(async (req, res) => {
     const email = emailOf(req);
     const password = req.body?.password;

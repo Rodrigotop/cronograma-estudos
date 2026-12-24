@@ -5,6 +5,8 @@ const mysql = require('mysql2/promise');
 require('dotenv').config()
 const path = require('node:path');
 const createAuth = require('./auth');
+const createNotes = require('./notes');
+const createPromete = require('./promete');
 
 // Lê o .env sem dependência extra (Node 20.12+). Sem o arquivo, usa o ambiente.
 try { process.loadEnvFile(path.join(__dirname, '.env')); }
@@ -45,7 +47,7 @@ const allowedOrigins = APP_ORIGIN.split(',').map(o => o.trim().replace(/\/+$/, '
 app.use(cors({
   origin: allowedOrigins.length ? allowedOrigins : false,
   credentials: true,
-  methods: ['GET', 'POST', 'PUT'],
+  methods: ['GET', 'POST', 'PUT', 'DELETE'],
   allowedHeaders: ['Content-Type', 'X-CSRF-Token']
 }));
 
@@ -62,7 +64,14 @@ app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'cronograma.html'));
 });
 
+// Somente estes arquivos são públicos (não há express.static: a pasta do projeto não fica exposta).
+for (const file of ['app-caderno.js', 'app-promete.js']) {
+  app.get('/' + file, (req, res) => res.sendFile(path.join(__dirname, file)));
+}
+
 app.use('/api', auth.router);
+app.use('/api/notes', createNotes(pool, auth));
+app.use('/api/promete', createPromete(pool, auth));
 
 const route = fn => (req, res, next) => fn(req, res).catch(next);
 const iso = d => (d ? new Date(d).toISOString() : null);
@@ -137,6 +146,9 @@ app.put('/api/cronograma', auth.requireAuth, auth.requireCsrf, express.json({ li
 
 app.use((err, req, res, next) => {
   console.error(err.code || '', err.message);
+  if (err.code === 'ER_NO_SUCH_TABLE') {
+    return res.status(503).json({ error: 'Falta rodar a migration-002-promete-caderno.sql no banco.' });
+  }
   const status = err.status || 500;
   res.status(status).json({ error: status === 500 ? 'Erro no servidor ou no MySQL. Veja o terminal.' : 'Requisição inválida.' });
 });
