@@ -60,6 +60,20 @@ dialog label{margin-bottom:8px}
 #gate .row button{flex:1}
 #authMsg{margin:0 0 10px;min-height:1.45em;color:var(--no)}
 #authMsg.ok{color:var(--ok)}
+#caderno{margin-top:12px}
+#promete label.row{flex-wrap:nowrap;align-items:flex-start}
+#caderno details{border-top:1px solid var(--line);padding:8px 0}
+#caderno summary{cursor:pointer;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#caderno textarea{min-height:260px;margin:8px 0;font-size:16px;line-height:1.6}
+#caderno details.full{position:fixed;inset:0;z-index:8;background:var(--card);padding:16px;overflow:auto}
+#caderno details.full textarea{height:calc(100vh - 170px)}
+.chat{max-height:55vh;overflow:auto;margin:10px 0}
+.msg{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0}
+.msg.user{background:#262b40;margin-left:12%}
+.slots{display:grid;grid-template-columns:auto repeat(3,1fr);gap:6px;align-items:center;max-width:520px;margin:8px 0}
+.scroll{overflow-x:auto}
+.plan{border-collapse:collapse;min-width:640px;width:100%}
+.plan td,.plan th{border-top:1px solid var(--line);padding:4px;text-align:left}
 @media(max-width:760px){
  body{display:block;padding-bottom:68px}
  body.gated{padding-bottom:0}
@@ -76,13 +90,10 @@ dialog label{margin-bottom:8px}
   <div class="card" id="boot" role="status"><p id="bootMsg">Carregando…</p><div class="row" id="bootActions" hidden><button class="primary" id="bootRetry">Tentar de novo</button><button id="bootLogout">Sair</button></div></div>
   <div class="card" id="auth" hidden>
     <h2>🎯 Meus Estudos</h2>
-    <div class="row" style="margin:12px 0"><button type="button" id="goLogin" class="nav" aria-current="page">Entrar</button><button type="button" id="goRegister" class="nav">Criar conta</button></div>
-    <p id="authMsg" role="alert"></p>
+    <p id="authMsg" role="alert" style="margin-top:12px"></p>
     <form id="authForm" novalidate>
-      <label id="rowName" hidden>Nome<input name="name" autocomplete="name" maxlength="80"></label>
       <label>E-mail<input name="email" type="email" autocomplete="email" maxlength="254"></label>
       <label>Senha<input name="password" type="password" autocomplete="current-password"></label>
-      <label id="rowConfirm" hidden>Confirme a senha<input name="confirm" type="password" autocomplete="new-password"></label>
       <div class="row"><button class="primary" id="authSubmit">Entrar</button></div>
     </form>
   </div>
@@ -91,6 +102,8 @@ dialog label{margin-bottom:8px}
 <main hidden>
   <div class="row between card" id="head"></div>
   <div id="view"></div>
+  <div id="promete" hidden></div>
+  <div id="caderno" hidden></div>
 </main>
 <dialog id="dlg"></dialog>
 <div id="toast" role="status" hidden></div>
@@ -258,13 +271,14 @@ function editTopic(s,t){
 }
 
 /* ========== Telas ========== */
-const TABS=[['semana','calendar-days','Semana'],['materias','book-open','Matérias'],['pomodoro','timer','Pomodoro'],['desempenho','bar-chart-3','Desempenho'],['config','settings','Backup']];
+const TABS=[['semana','calendar-days','Semana'],['materias','book-open','Matérias'],['promete','sparkles','Promete IA'],['pomodoro','timer','Pomodoro'],['desempenho','bar-chart-3','Desempenho'],['config','settings','Backup']];
 function header(){
   const e=db.exam, left=e.date?Math.round((parse(e.date)-parse(today()))/864e5):null;
   $('#head').innerHTML=`<div><b>${esc(e.name)}</b><div class="mut">${left===null?'Defina a data da prova':left>1?`Faltam ${left} dias`:left===1?'Falta 1 dia':left===0?'É hoje. Boa prova!':'A data já passou'}</div></div>
     <div class="row"><button data-act="sync" id="syncStatus" aria-live="polite">${esc(syncLabel)}</button><span>🔥 ${streak()} dia(s) de ofensiva</span><button data-act="exam">${ic('flag')} Prova</button><button data-act="logout" title="${esc(user.email)}">${ic('log-out')} Sair</button></div>`;
 }
 const VIEWS={
+  promete(){ return ''; }, /* tela em app-promete.js */
   semana(){
     const l=blocks(), done=l.filter(b=>b.done).length, rev=dueReviews(), goals=db.goals.filter(g=>g.week===week);
     return `<div class="row between card"><div class="row">
@@ -284,7 +298,7 @@ const VIEWS={
           return `<div class="block ${b.done?'done':''}" draggable="true" data-block="${b.id}" style="--c:${s.color}">
             <div class="row between" style="flex-wrap:nowrap"><input type="checkbox" data-chg="done" data-id="${b.id}" ${b.done?'checked':''} aria-label="Concluir ${esc(s.name)}">
             <b class="t" style="flex:1;min-width:0">${esc(s.name)}</b><button class="icon" data-act="editb" data-id="${b.id}" aria-label="Editar ou mover">${ic('pencil')}</button></div>
-            <div class="t">${esc(b.title)}</div><span class="mut">${esc(b.time)} ${b.min} min</span></div>`}).join('')}</div>`).join('')}
+            <div class="t">${esc(b.title)}</div><div class="row between"><span class="mut">${esc(b.time)} ${b.min} min</span><button class="icon" data-act="note" data-id="${b.subject}" aria-label="Abrir caderno de ${esc(s.name)}">${ic('notebook-pen')} <span class="mut">Caderno</span></button></div></div>`}).join('')}</div>`).join('')}
       </section>`}).join('')}</div>
     <div class="grid">
       <div class="card"><h3>Metas da semana</h3>${goals.map(g=>`<div class="row" style="flex-wrap:nowrap;margin:4px 0"><input type="checkbox" data-chg="goal" data-id="${g.id}" ${g.done?'checked':''}><span style="flex:1">${esc(g.text)}</span><button class="icon" data-act="delg" data-id="${g.id}" aria-label="Excluir meta">${ic('x')}</button></div>`).join('')}
@@ -372,6 +386,7 @@ function render(){
   header();
   $('#view').innerHTML=VIEWS[tab]();
   if(tab==='desempenho') drawCharts();
+  window.afterRender?.();
   icons();
 }
 
@@ -538,15 +553,6 @@ function show(screen){ /* 'boot' | 'auth' | 'app' */
 function bootMessage(text,retry){
   show('boot'); $('#bootMsg').textContent=text; $('#bootActions').hidden=!retry;
 }
-let registering=false;
-function authMode(register){
-  registering=register;
-  $('#rowName').hidden=$('#rowConfirm').hidden=!register;
-  $('#authSubmit').textContent=register?'Criar conta':'Entrar';
-  $('#authForm').password.autocomplete=register?'new-password':'current-password';
-  [['#goLogin',!register],['#goRegister',register]].forEach(([id,on])=>on?$(id).setAttribute('aria-current','page'):$(id).removeAttribute('aria-current'));
-  authMsg('');
-}
 function authMsg(text,ok=false){const el=$('#authMsg');el.textContent=text;el.className=ok?'ok':''}
 function leave(message='',ok=false){
   epoch++;clearTimeout(syncTimer);busy=false;csrf='';
@@ -554,7 +560,7 @@ function leave(message='',ok=false){
   charts.forEach(c=>c.destroy()); charts=[];
   user=null;db=null;noteFilter='';
   $('#view').innerHTML='';$('#head').innerHTML='';$('#dlg').innerHTML='';$('#toast').hidden=true;
-  $('#authForm').reset();authMode(false);authMsg(message,ok);show('auth');
+  $('#authForm').reset();window.onLeave?.();authMsg(message,ok);show('auth');
 }
 async function enter(session){
   const run=++epoch;
@@ -593,6 +599,7 @@ async function logout(){
   for(let i=0;i<50&&busy;i++) await new Promise(r=>setTimeout(r,100));
   if(!user) return;
   if(dirty()) await runSync('auto');
+  await window.beforeLogout?.();
   if(!user) return;
   if(dirty()) return modal('Sair da conta','<p>Há alterações ainda não enviadas. Elas ficam guardadas neste aparelho e serão enviadas quando você entrar de novo.</p>',[['Sair mesmo assim',()=>{endSession(true)}]]);
   await endSession(false);
@@ -608,26 +615,20 @@ async function endSession(keepCache){
   store.del(LAST_USER);
   leave('Você saiu da conta.',true);
 }
-$('#goLogin').onclick=()=>authMode(false);
-$('#goRegister').onclick=()=>authMode(true);
 $('#bootRetry').onclick=()=>boot();
 $('#bootLogout').onclick=()=>{csrf='';endSession(true)};
 $('#authForm').onsubmit=async e=>{
   e.preventDefault();
   const f=Object.fromEntries(new FormData(e.target));
-  const name=f.name.trim(), email=f.email.trim(), password=f.password;
-  if(registering&&name.length<2) return authMsg('Informe seu nome.');
+  const email=f.email.trim(), password=f.password;
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return authMsg('Informe um e-mail válido.');
   if(!password) return authMsg('Informe a senha.');
-  if(registering&&(password.length<8||new TextEncoder().encode(password).length>72)) return authMsg('A senha precisa ter de 8 a 72 caracteres.');
-  if(registering&&password!==f.confirm) return authMsg('As senhas não conferem.');
   const button=$('#authSubmit');button.disabled=true;authMsg('Aguarde…',true);
   try{
-    const {data}=await http.post(registering?'/api/register':'/api/login',registering?{name,email,password}:{email,password});
-    const created=registering;
+    const {data}=await http.post('/api/login',{email,password});
     e.target.reset();authMsg('');
     await enter(data);
-    if(user) toast(created?'Conta criada com sucesso!':`Bem-vindo(a), ${user.name}!`);
+    if(user) toast(`Bem-vindo(a), ${user.name}!`);
   }catch(err){ authMsg(errorText(err)); }
   finally{ button.disabled=false; }
 };
@@ -718,5 +719,7 @@ document.addEventListener('drop',e=>{
 tick(); setInterval(tick,500);
 boot();
 </script>
+<script src="/app-caderno.js"></script>
+<script src="/app-promete.js"></script>
 </body>
 </html>
