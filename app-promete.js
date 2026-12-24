@@ -1,9 +1,9 @@
 'use strict';
 /* ========== Promete IA: chat e gerador de cronograma ========== */
 const promete=(()=>{
-  let owner=null, mode='chat', conversations=[], messages=[], current=null, subject='', plan=null, form=null, pending=false;
+  let owner=null, mode='chat', conversations=[], messages=[], current=null, subject='', plan=null, form=null, pending=false, proposal=null;
   const box=()=>$('#promete');
-  const CHAT_TIMEOUT={timeout:100000};
+  const CHAT_TIMEOUT={timeout:200000};
   const QUICK=[['Explicar','Explique de forma clara: '],['Resumo','Faça um resumo sobre: '],['Múltipla escolha','Crie 5 questões de múltipla escolha, sem mostrar o gabarito ainda, sobre: '],
     ['Simulado','Monte um simulado de 10 questões sobre: '],['Corrigir','Corrija minhas respostas e explique os erros: '],['Revisões','Com base no meu cronograma, o que devo revisar primeiro?']];
   /* Formatação mínima: o texto é escapado antes, então a resposta nunca vira HTML. */
@@ -25,7 +25,7 @@ const promete=(()=>{
       <button class="nav" data-act="pMode" data-id="chat" ${mode==='chat'?'aria-current="page"':''}>Chat</button>
       <button class="nav" data-act="pMode" data-id="plan" ${mode==='plan'?'aria-current="page"':''}>${ic('calendar-plus')} Gerar cronograma</button></div></div></div>
       ${mode==='chat'?chatHtml():planHtml()}`;
-    if(mode==='chat'){drawHistory();drawMessages();drawAttach()}else drawPreview();
+    if(mode==='chat'){drawHistory();drawMessages();drawAttach();lock()}else drawPreview();
     icons();
   }
   const subjectSelect=()=>`<select id="pSubject" aria-label="Disciplina" style="width:auto"><option value="">Todas as disciplinas</option>${subjectOpts().map(([v,t])=>`<option value="${esc(v)}" ${v===subject?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
@@ -35,6 +35,8 @@ const promete=(()=>{
     <div class="row">${QUICK.map(([t],i)=>`<button data-act="pQuick" data-id="${i}">${t}</button>`).join('')}</div>
     <form id="pForm"><textarea id="pText" maxlength="8000" placeholder="Pergunte à Promete…" required></textarea>
       <label class="row"><input type="checkbox" id="pSchedule" checked> Incluir meu cronograma (matérias, assuntos e semana atual)</label>
+      <label>Anexar imagem, PDF ou texto (até 3 arquivos, 6 MB)<input type="file" id="pFiles" multiple accept="image/png,image/jpeg,image/webp,application/pdf,.txt,.md,.csv"></label>
+      <p class="mut">Mensagens e anexos vão para o Google Gemini. No plano gratuito, o Google pode usar o conteúdo para melhorar os produtos dele, inclusive com revisão humana: não envie dados sensíveis.</p>
       <label class="row" id="pAttachRow"><input type="checkbox" id="pAttach"> <span id="pAttachText"></span></label>
       <button class="primary" id="pSend">${ic('send')} Enviar</button></form></div>`;
   function drawHistory(){
@@ -44,7 +46,7 @@ const promete=(()=>{
   }
   function drawMessages(){
     const el=$('#pChat'); if(!el) return;
-    el.innerHTML=messages.map(m=>`<div class="msg ${m.role==='user'?'user':''}">${format(m.content)}</div>`).join('')+(pending?'<p class="mut">A Promete está pensando…</p>':'')||'<p class="mut">Tire dúvidas, peça resumos, exercícios ou simulados.</p>';
+    el.innerHTML=messages.map(m=>`<div class="msg ${m.role==='user'?'user':''}">${format(m.content)}</div>`).join('')+(pending?'<p class="mut">A Promete está pensando…</p>':'')+proposalHtml()||'<p class="mut">Tire dúvidas, peça resumos, exercícios ou simulados.</p>';
     el.scrollTop=el.scrollHeight;
   }
   /* A autorização das anotações vale para um único envio. */
@@ -52,32 +54,162 @@ const promete=(()=>{
     const row=$('#pAttachRow'); if(!row) return;
     const ok=subject&&caderno.has(subject);
     $('#pAttach').checked=false;$('#pAttach').disabled=!ok;
-    $('#pAttachText').textContent=ok?`Autorizo enviar à OpenAI as anotações de ${subj(subject).name} nesta mensagem`:'Para analisar anotações, escolha uma disciplina que tenha rascunho';
+    $('#pAttachText').textContent=ok?`Autorizo enviar ao Google as anotações de ${subj(subject).name} nesta mensagem`:'Para analisar anotações, escolha uma disciplina que tenha rascunho';
   }
 
-  async function sendChat(){
-    const text=$('#pText').value.trim(); if(!text||pending) return;
-    const run=epoch, attach=$('#pAttach').checked, useSchedule=$('#pSchedule').checked, sid=subject, conv=current;
-    pending=true;$('#pSend').disabled=true;
-    messages.push({role:'user',content:text});drawMessages();
-    try{
-      if(attach&&!await caderno.flush(sid)) throw {response:{data:{error:'A anotação ainda não foi salva. Resolva no Caderno e tente de novo.'}}};
-      if(useSchedule&&dirty()) await runSync('auto');
-      const {data}=await http.post('/api/promete/chat',{message:text,subjectId:sid||null,conversationId:conv,useSchedule,noteSubjectIds:attach?[sid]:[],consent:attach},CHAT_TIMEOUT);
-      if(run!==epoch) return;
-      if(current===conv){
-        current=data.conversationId;messages[messages.length-1].content=data.userMessage;
-        messages.push({role:'assistant',content:data.reply});
-        if($('#pText')) $('#pText').value='';
+  /* ---------- Anexos ---------- */
+  const TEXT_FILE=/\.(txt|md|csv)$/i;
+  async function readAttachments(){
+    const files=[...($('#pFiles')?.files||[])];
+    const bad=m=>({response:{data:{error:m}}});
+    if(files.length>3) throw bad('Anexe no máximo 3 arquivos.');
+    if(files.reduce((n,f)=>n+f.size,0)>6*1024*1024) throw bad('Anexos grandes demais (máximo de 6 MB no total).');
+    return Promise.all(files.map(f=>new Promise((ok,no)=>{
+      const mimeType=TEXT_FILE.test(f.name)?'text/plain':f.type;
+      if(!/^(image\/(png|jpeg|webp)|application\/pdf|text\/plain)$/.test(mimeType)) return no(bad(`Formato não aceito: ${f.name}. Use imagem, PDF ou texto.`));
+      const r=new FileReader();
+      r.onload=()=>ok({name:f.name,mimeType,data:r.result.split(',')[1]});
+      r.onerror=()=>no(bad('Não foi possível ler '+f.name));
+      r.readAsDataURL(f);
+    })));
+  }
+
+  /* ---------- Ações da Promete no app (só depois da confirmação) ---------- */
+  const str=(v,max=150)=>String(v??'').trim().slice(0,max);
+  const subjectByName=n=>db.subjects.find(s=>norm(s.name)===norm(n));
+  const newTopic=name=>({id:uid(),name,status:STATUS[0],checks:[false,false,false,false,false],theoryDate:''});
+  function addTopics(s,list){
+    let n=0;
+    for(const raw of (Array.isArray(list)?list:[]).slice(0,60)){
+      const name=str(raw);
+      if(name&&!s.topics.some(t=>norm(t.name)===norm(name))){s.topics.push(newTopic(name));n++}
+    }
+    return n;
+  }
+  const hoursOf=v=>Number.isFinite(+v)?Math.min(100,Math.max(0,+v)):null;
+  const RUN={
+    adicionar_materia(a){
+      const name=str(a.materia,80); if(!name) return {erro:'Nome vazio.'};
+      let s=subjectByName(name);
+      if(!s){
+        const colors=['#818cf8','#fbbf24','#34d399','#38bdf8','#f472b6','#fb923c'];
+        s={id:uid(),name,color:colors[db.subjects.length%colors.length],goal:hoursOf(a.meta_horas)??0,priority:PRIOS.includes(a.prioridade)?a.prioridade:'Média',topics:[]};
+        db.subjects.push(s);
       }
+      return {ok:true,assuntos_novos:addTopics(s,a.assuntos)};
+    },
+    editar_materia(a){
+      const s=subjectByName(a.materia); if(!s) return {erro:'Matéria não encontrada.'};
+      if(str(a.novo_nome,80)) s.name=str(a.novo_nome,80);
+      if(PRIOS.includes(a.prioridade)) s.priority=a.prioridade;
+      if(a.meta_horas!==undefined&&hoursOf(a.meta_horas)!==null) s.goal=hoursOf(a.meta_horas);
+      return {ok:true};
+    },
+    adicionar_assuntos(a){
+      const s=subjectByName(a.materia); if(!s) return {erro:'Matéria não encontrada.'};
+      return {ok:true,assuntos_novos:addTopics(s,a.assuntos)};
+    },
+    editar_assunto(a){
+      const s=subjectByName(a.materia), t=s?.topics.find(t=>norm(t.name)===norm(a.assunto));
+      if(!t) return {erro:'Assunto não encontrado.'};
+      const total=Number(a.questoes_feitas), right=Number(a.acertos??0);
+      if(a.questoes_feitas!==undefined){
+        if(!Number.isInteger(total)||total<1||!Number.isInteger(right)||right<0||right>total) return {erro:'Números de questões inválidos.'};
+        db.questions.push({id:uid(),date:today(),subject:s.id,topic:t.id,total,right});
+      }
+      if(STATUS.includes(a.status)) t.status=a.status;
+      if(str(a.novo_nome)) renameTopic(t,str(a.novo_nome));
+      return {ok:true};
+    },
+    salvar_resumo(a){
+      const s=subjectByName(a.materia); if(!s) return {erro:'Matéria não encontrada. Cadastre-a antes.'};
+      const body=str(a.texto,30000); if(!body) return {erro:'Resumo vazio.'};
+      return caderno.append(s.id,`## ${str(a.titulo)||'Resumo'} (${br(today())})\n${body}`)?{ok:true}:{erro:'O caderno ainda não carregou ou está cheio.'};
+    },
+    agendar(a){
+      const s=subjectByName(a.materia); if(!s) return {erro:'Matéria não encontrada. Cadastre-a antes.'};
+      const date=String(a.data||'');
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||iso(parse(date))!==date) return {erro:'Data inválida.'};
+      const t=s.topics.find(t=>norm(t.name)===norm(a.assunto));
+      const shift=Math.max(0,['manhã','tarde','noite'].indexOf(a.turno));
+      addBlock(date,{subject:s.id,topic:t?.id||'',title:t?.name||str(a.assunto)||'Estudo',shift,min:Math.min(720,Math.max(5,Math.round(+a.minutos)||60))});
+      return {ok:true};
+    }
+  };
+  function label(c){
+    const a=c.args, list=Array.isArray(a.assuntos)?a.assuntos.join(', '):'';
+    const extra=[a.novo_nome&&`novo nome: ${a.novo_nome}`,a.prioridade&&`prioridade ${a.prioridade}`,a.meta_horas!==undefined&&`meta ${a.meta_horas}h`,a.status&&`status ${a.status}`,a.questoes_feitas!==undefined&&`${a.acertos??0}/${a.questoes_feitas} questões`].filter(Boolean).join(', ');
+    return ({
+      adicionar_materia:`Cadastrar a matéria ${a.materia}${list?': '+list:''}${extra?' ('+extra+')':''}`,
+      editar_materia:`Editar a matéria ${a.materia} (${extra})`,
+      adicionar_assuntos:`Adicionar em ${a.materia}: ${list}`,
+      editar_assunto:`Editar ${a.materia} › ${a.assunto} (${extra})`,
+      salvar_resumo:`Salvar no caderno de ${a.materia}: ${a.titulo}`,
+      agendar:`Agendar ${a.materia}${a.assunto?' › '+a.assunto:''} em ${a.data}, ${a.turno||'manhã'}, ${a.minutos||60} min`
+    })[c.name]||`Ação desconhecida: ${c.name}`;
+  }
+  function proposalHtml(){
+    if(!proposal||pending) return '';
+    if(proposal.retry) return `<div class="card"><p>As ações foram tratadas, mas a Promete não concluiu a resposta.</p><div class="row"><button class="primary" data-act="pRetry">Tentar de novo</button><button data-act="pGiveUp">Encerrar</button></div></div>`;
+    return `<div class="card"><b>A Promete quer fazer:</b><ul>${proposal.calls.map(c=>`<li>${esc(label(c))}${c.name==='salvar_resumo'?`<details><summary>Ver texto</summary><div class="msg">${esc(c.args.texto)}</div></details>`:''}</li>`).join('')}</ul>
+      <div class="row"><button class="primary" data-act="pDo">Aplicar</button><button data-act="pRefuse">Recusar</button></div></div>`;
+  }
+  async function decide(accept){
+    if(!proposal||proposal.retry||pending) return;
+    const p=proposal;
+    const parts=p.calls.map(c=>{
+      let response;
+      try{ response=!accept?{erro:'O aluno recusou esta ação.'}:RUN[c.name]?.(c.args)||{erro:'Ação desconhecida.'}; }
+      catch{ response={erro:'Não foi possível executar.'}; }
+      if(accept&&response.erro) toast(response.erro);
+      return {functionResponse:{...(c.id?{id:c.id}:{}),name:c.name,response}};
+    });
+    if(accept) commit();
+    p.body={...p.body,turn:[...p.turn,{role:'user',parts}],model:p.model,stored:p.stored};
+    p.retry=true;
+    await request(p.body,p.conv);
+  }
+
+  /* ---------- Envio ---------- */
+  function lock(){
+    const busy=pending||!!proposal;
+    for(const id of ['#pSend','#pSubject','#pHistory','[data-act="pNew"]','[data-act="pDelete"]']){const el=box().querySelector(id);if(el) el.disabled=busy}
+  }
+  async function request(body,conv){
+    const run=epoch;
+    pending=true;lock();drawMessages();
+    try{
+      if(body.turn&&dirty()) await runSync('auto');
+      const {data}=await http.post('/api/promete/chat',body,CHAT_TIMEOUT);
+      if(run!==epoch) return;
+      if(data.calls){ proposal={calls:data.calls,turn:data.turn,model:data.model,stored:data.stored,body,conv}; return; }
+      proposal=null;current=data.conversationId;
+      messages[messages.length-1].content=data.userMessage;
+      messages.push({role:'assistant',content:data.reply});
+      if($('#pText')) $('#pText').value='';
+      if($('#pFiles')) $('#pFiles').value='';
       loadList();
     }catch(e){
       if(run!==epoch) return;
-      if(current===conv) messages.pop(); /* o texto continua na caixa para reenviar */
+      if(!proposal) messages.pop(); /* o texto continua na caixa para reenviar */
       fail(e);
     }finally{
-      if(run===epoch){pending=false;if($('#pSend')) $('#pSend').disabled=false;drawMessages();drawAttach()}
+      if(run===epoch){pending=false;lock();drawMessages();drawAttach()}
     }
+  }
+  async function sendChat(){
+    const text=$('#pText').value.trim(); if(!text||pending||proposal) return;
+    const run=epoch, attach=$('#pAttach').checked, useSchedule=$('#pSchedule').checked, sid=subject, conv=current;
+    pending=true;lock();
+    let files;
+    try{
+      files=await readAttachments();
+      if(attach&&!await caderno.flush(sid)) throw {response:{data:{error:'A anotação ainda não foi salva. Resolva no Caderno e tente de novo.'}}};
+      if(useSchedule&&dirty()) await runSync('auto');
+    }catch(e){ if(run===epoch){pending=false;lock();fail(e)} return; }
+    if(run!==epoch) return;
+    messages.push({role:'user',content:text});
+    await request({message:text,files,subjectId:sid||null,conversationId:conv,useSchedule,noteSubjectIds:attach?[sid]:[],consent:attach},conv);
   }
 
   /* ---------- Gerador ---------- */
@@ -91,7 +223,7 @@ const promete=(()=>{
       <p>Minutos livres em cada turno (deixe vazio se não puder):</p>
       <div class="slots"><span></span>${SHIFTS.map(s=>`<b>${s}</b>`).join('')}${DAYS.map((d,i)=>`<span>${d}</span>`+SHIFTS.map((s,j)=>`<input type="number" min="20" max="600" name="s${i}-${j}" value="${f.slots[i+'-'+j]||''}" aria-label="${d} ${s}">`).join('')).join('')}</div>
       <label class="row"><input type="checkbox" name="replace" ${f.replace?'checked':''}> Reorganizar: substituir as sessões ainda não iniciadas do período</label>
-      ${withNotes.length?`<p class="mut">Marque para autorizar o envio das anotações à OpenAI neste pedido:</p>${withNotes.map(s=>`<label class="row"><input type="checkbox" name="note" value="${esc(s.id)}"> Anotações de ${esc(s.name)}</label>`).join('')}`:''}
+      ${withNotes.length?`<p class="mut">Marque para autorizar o envio das anotações ao Google neste pedido:</p>${withNotes.map(s=>`<label class="row"><input type="checkbox" name="note" value="${esc(s.id)}"> Anotações de ${esc(s.name)}</label>`).join('')}`:''}
       <button class="primary" id="pGenerate" ${pending?'disabled':''}>${ic('sparkles')} ${pending?'Gerando…':'Gerar prévia'}</button></form>
       <div id="pPreview"></div>`;
   }
@@ -141,12 +273,13 @@ const promete=(()=>{
       if(!sessions.some(s=>s.subject===p.name)) continue;
       let s=db.subjects.find(x=>same(x.name,p.name));
       if(!s){s={id:uid(),name:p.name,color:colors[db.subjects.length%colors.length],goal:0,priority:'Média',topics:[]};db.subjects.push(s)}
-      for(const t of p.topics) if(!s.topics.some(x=>same(x.name,t.name))) s.topics.push({id:uid(),name:t.name,status:STATUS[0],checks:[false,false,false,false,false],theoryDate:''});
+      for(const t of p.topics) if(!s.topics.some(x=>same(x.name,t.name))) s.topics.push(newTopic(t.name));
       ids.set(p.name,s.id);
     }
     for(const s of sessions){
-      const w=monday(s.date);
-      blocks(w).push({id:uid(),day:(parse(s.date).getDay()+6)%7,shift:s.shift,time:'',subject:ids.get(s.subject),title:s.title,min:s.minutes,done:false,tracked:0});
+      const topic=subj(ids.get(s.subject))?.topics.find(t=>same(t.name,s.topic));
+      const b=addBlock(s.date,{shift:s.shift,subject:ids.get(s.subject),topic:topic?.id||'',title:s.title,min:s.minutes});
+      b.rev=revOf(b);
     }
     week=monday(plan.startDate);plan=null;form=defaults();tab='semana';
   }
@@ -154,6 +287,9 @@ const promete=(()=>{
   Object.assign(ACTIONS,{
     pMode:m=>{if(mode==='plan'&&$('#pPlan')) form=readForm($('#pPlan'));mode=m;draw()},
     pQuick:i=>{const t=$('#pText');t.value=QUICK[i][1]+t.value;t.focus()},
+    pDo:()=>decide(true), pRefuse:()=>decide(false),
+    pRetry:()=>{if(proposal?.retry&&!pending) request(proposal.body,proposal.conv)},
+    pGiveUp:()=>{proposal=null;messages.pop();lock();drawMessages()},
     pNew:()=>{current=null;messages=[];drawHistory();drawMessages()},
     pDelete:()=>{
       if(!current) return toast('Escolha uma conversa salva.');
@@ -168,7 +304,7 @@ const promete=(()=>{
       if(!plan.sessions.length) return toast('A prévia está vazia.');
       modal('Salvar no cronograma',`<p>Adicionar ${plan.sessions.length} sessões?${plan.replace?' As sessões ainda não iniciadas do período serão substituídas.':''}</p>`,[['Confirmar',()=>{apply()}]]);
     },
-    noteAsk:id=>{subject=id;mode='chat';current=null;messages=[];tab='promete';render();draw();$('#pText').value='Analise minhas anotações e faça um resumo, apontando o que preciso revisar.'}
+    noteAsk:id=>{if(pending||proposal){tab='promete';return render()}subject=id;mode='chat';current=null;messages=[];tab='promete';render();draw();$('#pText').value='Analise minhas anotações e faça um resumo, apontando o que preciso revisar.'}
   });
   box().addEventListener('submit',e=>{e.preventDefault();e.target.id==='pPlan'?generate(e.target):sendChat()});
   box().addEventListener('change',async e=>{
@@ -195,7 +331,7 @@ const promete=(()=>{
       /* Só redesenha ao entrar na aba, para não apagar o que está sendo digitado. */
       if(visible&&(!was||!box().innerHTML)){draw();loadList()}
     },
-    reset(){owner=null;mode='chat';conversations=[];messages=[];current=null;subject='';plan=null;form=null;pending=false;box().innerHTML='';box().hidden=true}
+    reset(){owner=null;mode='chat';conversations=[];messages=[];current=null;subject='';plan=null;form=null;pending=false;proposal=null;box().innerHTML='';box().hidden=true}
   };
 })();
 window.afterRender=()=>{caderno.render();promete.render()};

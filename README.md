@@ -5,19 +5,20 @@ Há somente login: não existe cadastro público.
 
 ## Atualizar o Railway (nesta ordem)
 1. No app atual, clique em **Sincronizar agora** em cada aparelho e exporte um backup `.json`.
-2. Faça um backup do MySQL.
-3. No MySQL do Railway, rode `migration-002-promete-caderno.sql` (só cria 4 tabelas).
-4. Em **Variables**, crie `OPENAI_API_KEY`, `OWNER_EMAIL` e, se quiser, `OPENAI_MODEL` e `AI_DAILY_LIMIT`.
-5. Publique o código novo (merge na branch que o Railway acompanha).
+2. Crie uma chave gratuita em https://aistudio.google.com/apikey.
+3. Em **Variables**, crie `GEMINI_API_KEY` e apague `OPENAI_API_KEY` e `OPENAI_MODEL`.
+4. Publique o código novo (merge na branch que o Railway acompanha) e recarregue as abas abertas.
+
+Não há migração nova. Quem ainda não rodou `migration-002-promete-caderno.sql` precisa rodá-la.
 
 ## Variáveis de ambiente
 As de banco que você já usa (`DB_*` ou `MYSQL*`); `PORT` vem do Railway.
 
 | Variável | Para quê | Padrão |
 | --- | --- | --- |
-| `OPENAI_API_KEY` | chave da OpenAI (só no servidor) | sem ela, a Promete fica desativada |
+| `GEMINI_API_KEY` | chave do Google AI Studio (só no servidor) | sem ela, a Promete fica desativada |
 | `OWNER_EMAIL` | único e-mail que pode usar a Promete | qualquer conta logada |
-| `OPENAI_MODEL` | modelo | `gpt-6-luna` |
+| `GEMINI_MODEL` | modelo principal (reserva: `gemini-4-hydrogen`) | `gemini-3.8-flash` |
 | `AI_DAILY_LIMIT` | pedidos à IA por dia | 50 |
 | `APP_ORIGIN` | opcional (ver `.env.example`) | |
 
@@ -36,9 +37,14 @@ As de banco que você já usa (`DB_*` ou `MYSQL*`); `PORT` vem do Railway.
 | GET | `/api/health` | pública |
 
 ## Privacidade
-As anotações só vão para a OpenAI quando você marca a autorização no pedido (vale para um envio).
-As respostas geradas a partir delas ficam no histórico da conversa e entram no contexto das
-próximas mensagens dessa conversa.
+Mensagens, anexos e, se marcado, o cronograma vão para o Google Gemini. As anotações só vão quando você
+marca a autorização (vale para um envio). **No plano gratuito, o Google pode usar o conteúdo para melhorar
+os produtos dele, com possível revisão humana.** Não envie dados sensíveis. As respostas ficam no histórico
+da conversa; dos anexos, o banco guarda só o nome.
+
+## Ações da Promete
+Cadastrar e editar matérias e assuntos, salvar resumos no caderno e agendar sessões. Cada ação aparece na
+conversa e só é aplicada depois de **Aplicar**. A Promete não apaga nada.
 
 ## Rodar no computador
     mysql -u root -p estudos_db < schema.sql   # banco novo
