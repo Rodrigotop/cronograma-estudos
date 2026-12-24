@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cronograma de Estudos</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--line:#2a2f3a;--txt:#e6e8ee;--mut:#98a0b0;--ac:#818cf8;--ok:#34d399;--no:#f87171}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;min-height:100vh}
+aside{width:210px;background:var(--card);border-right:1px solid var(--line);padding:14px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh}
+aside b.logo{margin-bottom:10px;font-size:1.05rem}
+main{flex:1;padding:16px;min-width:0}
+h2{font-size:1.15rem;margin:0}h3{font-size:.95rem;margin:0 0 8px}
+button,.nav{display:inline-flex;align-items:center;gap:6px;justify-content:center;background:#232833;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:7px 11px;font:inherit;cursor:pointer}
+button:hover{border-color:var(--ac)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.nav{background:none;border-color:transparent;justify-content:flex-start}
+.nav[aria-current=page]{background:#262b40;border-color:var(--ac)}
+.primary{background:var(--ac);border-color:var(--ac);color:#0f1115;font-weight:600}
+.icon{padding:5px 7px}
+svg.lucide{width:16px;height:16px}
+input,select,textarea{background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;width:100%}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--ok);flex:none}
+input[type=color]{height:40px;padding:3px}
+textarea{min-height:90px;resize:vertical}
+label{display:block;color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:13px;margin-bottom:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.between{justify-content:space-between}
+.mut{color:var(--mut);font-size:.85rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.grid .card{margin:0}
+.bar{height:8px;background:var(--line);border-radius:9px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--ok)}
+.week{display:grid;grid-template-columns:repeat(7,minmax(150px,1fr));gap:8px;overflow-x:auto;padding-bottom:8px;margin-bottom:12px}
+.day{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px}
+.day.today{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac)}
+.shift{min-height:52px;border-radius:8px;padding:3px 0}
+.shift.over,.day.over{background:#232840}
+.block{background:var(--bg);border-left:4px solid var(--c);border-radius:8px;padding:7px;margin:5px 0;cursor:grab}
+.block.done .t{text-decoration:line-through;opacity:.6}
+.block .t{overflow-wrap:anywhere}
+.dot{width:11px;height:11px;border-radius:50%;background:var(--c);display:inline-block;flex:none}
+.topic{border-top:1px solid var(--line);padding:8px 0}
+.topic select{width:auto;padding:4px}
+.checks label{display:flex;gap:4px;align-items:center;font-size:.82rem}
+.timer{font-size:clamp(3.5rem,14vw,6rem);font-weight:700;text-align:center;font-variant-numeric:tabular-nums}
+.kpi b{display:block;font-size:1.7rem}
+.chart{position:relative;height:260px}
+dialog{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:12px;width:min(460px,94vw);max-height:92vh}
+dialog::backdrop{background:#000b}
+dialog label{margin-bottom:8px}
+#toast{position:fixed;bottom:76px;right:16px;background:#2b3040;border:1px solid var(--ac);border-radius:10px;padding:10px 14px;z-index:9;max-width:90vw}
+[hidden]{display:none!important}
+#gate{flex:1;display:flex;align-items:center;justify-content:center;padding:16px;min-height:100vh}
+#gate .card{width:min(400px,100%);margin:0}
+#gate label{margin-bottom:10px}
+#gate input,#gate select,#gate textarea{font-size:16px}
+#gate .row button{flex:1}
+#authMsg{margin:0 0 10px;min-height:1.45em;color:var(--no)}
+#authMsg.ok{color:var(--ok)}
+#caderno{margin-top:12px}
+#promete label.row{flex-wrap:nowrap;align-items:flex-start}
+#caderno details{border-top:1px solid var(--line);padding:8px 0}
+#caderno summary{cursor:pointer;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#caderno textarea{min-height:260px;margin:8px 0;font-size:16px;line-height:1.6}
+#caderno details.full{position:fixed;inset:0;z-index:8;background:var(--card);padding:16px;overflow:auto}
+#caderno details.full textarea{height:calc(100vh - 170px)}
+.chat{max-height:55vh;overflow:auto;margin:10px 0}
+.msg{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0}
+.msg.user{background:#262b40;margin-left:12%}
+.slots{display:grid;grid-template-columns:auto repeat(3,1fr);gap:6px;align-items:center;max-width:520px;margin:8px 0}
+.scroll{overflow-x:auto}
+.plan{border-collapse:collapse;min-width:640px;width:100%}
+.plan td,.plan th{border-top:1px solid var(--line);padding:4px;text-align:left}
+@media(max-width:760px){
+ body{display:block;padding-bottom:68px}
+ body.gated{padding-bottom:0}
+ #head{flex-wrap:wrap}
+ aside{position:fixed;top:auto;bottom:0;left:0;right:0;width:auto;height:auto;flex-direction:row;justify-content:space-around;padding:6px;border:0;border-top:1px solid var(--line);z-index:5}
+ aside b.logo{display:none}
+ .nav{flex-direction:column;font-size:.7rem;padding:4px;gap:2px}
+ .week{display:block;overflow:visible}.day{margin-bottom:8px}.shift{min-height:0}
+}
+</style>
+</head>
+<body class="gated">
+<div id="gate">
+  <div class="card" id="boot" role="status"><p id="bootMsg">Carregando…</p><div class="row" id="bootActions" hidden><button class="primary" id="bootRetry">Tentar de novo</button><button id="bootLogout">Sair</button></div></div>
+  <div class="card" id="auth" hidden>
+    <h2>🎯 Meus Estudos</h2>
+    <p id="authMsg" role="alert" style="margin-top:12px"></p>
+    <form id="authForm" novalidate>
+      <label>E-mail<input name="email" type="email" autocomplete="email" maxlength="254"></label>
+      <label>Senha<input name="password" type="password" autocomplete="current-password"></label>
+      <div class="row"><button class="primary" id="authSubmit">Entrar</button></div>
+    </form>
+  </div>
+</div>
+<aside id="menu" aria-label="Navegação" hidden></aside>
+<main hidden>
+  <div class="row between card" id="head"></div>
+  <div id="view"></div>
+  <div id="promete" hidden></div>
+  <div id="caderno" hidden></div>
+</main>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/axios@1.7.9/dist/axios.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+'use strict';
+/* ========== Utilidades ========== */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const iso=d=>d.toLocaleDateString('sv');
+const parse=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const add=(s,n)=>{const d=parse(s);d.setDate(d.getDate()+n);return iso(d)};
+const today=()=>iso(new Date());
+const monday=s=>add(s,-((parse(s).getDay()+6)%7));
+const br=s=>parse(s).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
+const hrs=m=>`${Math.floor(m/60)}h${String(Math.round(m%60)).padStart(2,'0')}`;
+const pct=(a,b)=>b?Math.round(100*a/b):0;
+const bar=p=>`<div class="bar" role="progressbar" aria-valuenow="${p}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.min(100,p)}%"></i></div>`;
+const ic=n=>`<i data-lucide="${n}"></i>`;
+const DAYS=['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo'];
+const SHIFTS=['Manhã','Tarde','Noite'];
+const STATUS=['Não iniciado','Estudando','Revisão','Dominado'];
+const CHECKS=['Teoria','Questões','Revisão 24h','Revisão 7d','Revisão 30d'];
+const PRIOS=['Alta','Média','Baixa'];
+
+/* ========== Estado e armazenamento ========== */
+const KEY='cronograma-estudos-v1';
+function sample(){
+  const S=[['Português','#818cf8',5,'Alta',['Sintaxe','Orações Subordinadas','Pontuação']],
+    ['Raciocínio Lógico','#fbbf24',3,'Média',['Proposições','Tabela-verdade']],
+    ['Direito Constitucional','#34d399',4,'Alta',['Direitos Fundamentais','Organização do Estado']],
+    ['Informática','#38bdf8',2,'Baixa',['Segurança da Informação']]]
+    .map(([name,color,goal,priority,t])=>({id:uid(),name,color,goal,priority,topics:t.map(n=>({id:uid(),name:n,status:STATUS[0],checks:[false,false,false,false,false],theoryDate:''}))}));
+  const week=[[0,0,0,'Sintaxe'],[0,2,2,'Direitos Fundamentais'],[1,0,1,'Proposições'],[2,1,0,'Orações Subordinadas'],[3,2,2,'Organização do Estado'],[4,0,3,'Segurança da Informação'],[5,0,1,'Questões de revisão']]
+    .map(([day,shift,s,title])=>({id:uid(),day,shift,time:'',subject:S[s].id,title,min:60,done:false,tracked:0}));
+  return {updatedAt:'',subjects:S,weeks:{[monday(today())]:week},logs:[],questions:[],notes:[],goals:[{id:uid(),week:monday(today()),text:'Fazer 100 questões',done:false}],exam:{name:'Minha prova',date:''},pomo:{focus:25,rest:5,target:'',mode:'focus',end:0,left:0}};
+}
+/* Normaliza dados salvos ou importados */
+function clean(d){
+  if(!d||!Array.isArray(d.subjects)||typeof d.weeks!=='object'||!d.weeks) throw new Error('formato');
+  const id=v=>String(v||uid()).replace(/[^\w:-]/g,'');
+  const num=(v,def=0)=>Number.isFinite(+v)&&+v>=0?+v:def;
+  const date=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)?v:'';
+  const text=v=>String(v??'');
+  const arr=v=>Array.isArray(v)?v:[];
+  return {
+    updatedAt:typeof d.updatedAt==='string'&&!isNaN(Date.parse(d.updatedAt))?d.updatedAt:'',
+    subjects:d.subjects.map(s=>({id:id(s.id),name:text(s.name),color:/^#[0-9a-f]{6}$/i.test(s.color)?s.color:'#818cf8',goal:num(s.goal),priority:PRIOS.includes(s.priority)?s.priority:'Média',
+      topics:arr(s.topics).map(t=>({id:id(t.id),name:text(t.name),status:STATUS.includes(t.status)?t.status:STATUS[0],checks:CHECKS.map((_,i)=>!!t.checks?.[i]),theoryDate:date(t.theoryDate)}))})),
+    weeks:Object.fromEntries(Object.entries(d.weeks).filter(([k])=>date(k)).map(([k,l])=>[k,arr(l).map(b=>({id:id(b.id),day:Math.min(6,Math.floor(num(b.day))),shift:Math.min(2,Math.floor(num(b.shift))),time:text(b.time),subject:id(b.subject),title:text(b.title),min:num(b.min,60),done:!!b.done,tracked:num(b.tracked)}))])),
+    logs:arr(d.logs).filter(l=>date(l.date)).map(l=>({date:l.date,subject:id(l.subject),min:num(l.min)})),
+    questions:arr(d.questions).filter(q=>date(q.date)).map(q=>({id:id(q.id),date:q.date,subject:id(q.subject),total:num(q.total),right:Math.min(num(q.right),num(q.total))})),
+    notes:arr(d.notes).map(n=>({id:id(n.id),subject:id(n.subject),date:date(n.date),text:text(n.text)})),
+    goals:arr(d.goals).map(g=>({id:id(g.id),week:date(g.week),text:text(g.text),done:!!g.done})),
+    exam:{name:text(d.exam?.name)||'Minha prova',date:date(d.exam?.date)},
+    pomo:{focus:num(d.pomo?.focus,25)||25,rest:num(d.pomo?.rest,5)||5,target:id(d.pomo?.target||'x'),mode:d.pomo?.mode==='rest'?'rest':'focus',end:num(d.pomo?.end),left:num(d.pomo?.left)}
+  };
+}
+/* Cada conta tem o próprio cache; a chave antiga (KEY) nunca é apagada. */
+let db=null, user=null, canSave=true;
+const LAST_USER='cronograma-ultimo-usuario';
+const cacheKey=()=>`${KEY}:u${user.id}`;
+const store={
+  get(k){try{return localStorage.getItem(k)}catch{return null}},
+  set(k,v){try{localStorage.setItem(k,v);return true}catch{return false}},
+  del(k){try{localStorage.removeItem(k)}catch{}}
+};
+/* Assinatura do conteúdo: updatedAt só muda quando os dados mudam de fato */
+const sig=d=>JSON.stringify({...d,updatedAt:undefined,weeks:Object.fromEntries(Object.entries(d.weeks).filter(([,l])=>l.length).sort())});
+let lastSig='';
+function writeCache(){
+  if(!store.set(cacheKey(),JSON.stringify(db))){ if(canSave) toast('Não foi possível salvar neste aparelho. Exporte um backup.'); canSave=false; }
+}
+function save(){
+  if(!user) return;
+  const now=sig(db);
+  if(now!==lastSig){lastSig=now;db.updatedAt=new Date().toISOString();scheduleSync()}
+  writeCache();
+}
+function commit(){ if(!user) return; save(); render(); }
+
+/* ========== Cálculos ========== */
+let tab='semana', week=monday(today()), noteFilter='', charts=[];
+const subj=id=>db.subjects.find(s=>s.id===id);
+const blocks=(w=week)=>db.weeks[w]||(db.weeks[w]=[]);
+const blockMin=b=>b.done?Math.max(b.min,b.tracked):b.tracked;
+/* Todos os minutos estudados, sem contar duas vezes bloco + Pomodoro */
+function studied(){
+  const out=[...db.logs];
+  for(const[w,l]of Object.entries(db.weeks)) for(const b of l){ const m=blockMin(b); if(m) out.push({date:add(w,b.day),subject:b.subject,min:m}); }
+  return out;
+}
+const inWeek=d=>d>=week&&d<=add(week,6);
+function streak(){
+  const days=new Set([...studied(),...db.questions].map(x=>x.date));
+  let d=today(), n=0;
+  if(!days.has(d)) d=add(d,-1);
+  while(days.has(d)){n++; d=add(d,-1)}
+  return n;
+}
+function dueReviews(){
+  const out=[];
+  db.subjects.forEach(s=>s.topics.forEach(t=>{
+    if(!t.theoryDate) return;
+    [1,7,30].forEach((n,i)=>{ const when=add(t.theoryDate,n); if(!t.checks[i+2]&&when<=today()) out.push({s,t,i:i+2,when}); });
+  }));
+  return out;
+}
+
+/* ========== Janelas ========== */
+function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(t.timer);t.timer=setTimeout(()=>t.hidden=true,4000)}
+function modal(title,body,actions){
+  const d=$('#dlg');
+  d.innerHTML=`<form><h3>${esc(title)}</h3>${body}<div class="row" style="margin-top:12px">${actions.map((a,i)=>`<button ${i?'type="button"':''} class="${i?'':'primary'}" data-i="${i}">${a[0]}</button>`).join('')}<button type="button" data-x>Cancelar</button></div></form>`;
+  const f=d.querySelector('form');
+  const run=i=>{ if(actions[i][1](Object.fromEntries(new FormData(f)))!==false){d.close();commit()} };
+  f.onsubmit=e=>{e.preventDefault();run(0)};
+  f.querySelectorAll('[data-i]').forEach(b=>{if(+b.dataset.i)b.onclick=()=>run(+b.dataset.i)});
+  f.querySelector('[data-x]').onclick=()=>d.close();
+  d.showModal();
+}
+const field=(label,name,value='',attrs='')=>`<label>${label}<input name="${name}" value="${esc(value)}" ${attrs}></label>`;
+const select=(label,name,opts,value)=>`<label>${label}<select name="${name}">${opts.map(([v,t])=>`<option value="${esc(v)}" ${String(v)===String(value)?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`;
+const subjectOpts=()=>db.subjects.map(s=>[s.id,s.name]);
+
+function editBlock(b,day=0){
+  if(!db.subjects.length) return toast('Cadastre uma matéria primeiro.');
+  const v=b||{day,shift:0,time:'',subject:db.subjects[0].id,title:'',min:60};
+  const acts=[['Salvar',f=>{
+    const data={day:+f.day,shift:+f.shift,time:f.time,subject:f.subject,title:f.title.trim(),min:+f.min};
+    if(b) Object.assign(b,data); else blocks().push({id:uid(),done:false,tracked:0,...data});
+  }]];
+  if(b) acts.push(['Excluir',()=>{db.weeks[week]=blocks().filter(x=>x!==b)}]);
+  modal(b?'Editar sessão':'Nova sessão',select('Matéria','subject',subjectOpts(),v.subject)+field('Assunto / tarefa','title',v.title)+
+    select('Dia','day',DAYS.map((d,i)=>[i,d]),v.day)+select('Turno','shift',SHIFTS.map((d,i)=>[i,d]),v.shift)+
+    field('Horário (opcional)','time',v.time,'type="time"')+field('Duração (minutos)','min',v.min,'type="number" min="5" max="720" required'),acts);
+}
+function editSubject(s){
+  const v=s||{name:'',color:'#f472b6',goal:3,priority:'Média'};
+  const acts=[['Salvar',f=>{
+    if(!f.name.trim()){toast('Dê um nome à matéria.');return false}
+    const data={name:f.name.trim(),color:f.color,goal:+f.goal,priority:f.priority};
+    if(s) Object.assign(s,data); else db.subjects.push({id:uid(),topics:[],...data});
+  }]];
+  if(s) acts.push(['Excluir matéria e todo o histórico dela',()=>{
+    const keep=x=>x.subject!==s.id;
+    db.subjects=db.subjects.filter(x=>x!==s);
+    for(const w in db.weeks) db.weeks[w]=db.weeks[w].filter(keep);
+    db.logs=db.logs.filter(keep); db.questions=db.questions.filter(keep); db.notes=db.notes.filter(keep);
+  }]);
+  modal(s?'Editar matéria':'Nova matéria',field('Nome','name',v.name,'required')+field('Cor','color',v.color,'type="color"')+
+    field('Meta semanal (horas)','goal',v.goal,'type="number" min="0" max="100" step="0.5"')+select('Prioridade','priority',PRIOS.map(p=>[p,p]),v.priority),acts);
+}
+function editTopic(s,t){
+  const acts=[['Salvar',f=>{
+    if(!f.name.trim()) return false;
+    if(t) t.name=f.name.trim(); else s.topics.push({id:uid(),name:f.name.trim(),status:STATUS[0],checks:[false,false,false,false,false],theoryDate:''});
+  }]];
+  if(t) acts.push(['Excluir',()=>{s.topics=s.topics.filter(x=>x!==t)}]);
+  modal(t?'Editar assunto':'Novo assunto',field('Nome','name',t?.name,'required'),acts);
+}
+
+/* ========== Telas ========== */
+const TABS=[['semana','calendar-days','Semana'],['materias','book-open','Matérias'],['promete','sparkles','Promete IA'],['pomodoro','timer','Pomodoro'],['desempenho','bar-chart-3','Desempenho'],['config','settings','Backup']];
+function header(){
+  const e=db.exam, left=e.date?Math.round((parse(e.date)-parse(today()))/864e5):null;
+  $('#head').innerHTML=`<div><b>${esc(e.name)}</b><div class="mut">${left===null?'Defina a data da prova':left>1?`Faltam ${left} dias`:left===1?'Falta 1 dia':left===0?'É hoje. Boa prova!':'A data já passou'}</div></div>
+    <div class="row"><button data-act="sync" id="syncStatus" aria-live="polite">${esc(syncLabel)}</button><span>🔥 ${streak()} dia(s) de ofensiva</span><button data-act="exam">${ic('flag')} Prova</button><button data-act="logout" title="${esc(user.email)}">${ic('log-out')} Sair</button></div>`;
+}
+const VIEWS={
+  promete(){ return ''; }, /* tela em app-promete.js */
+  semana(){
+    const l=blocks(), done=l.filter(b=>b.done).length, rev=dueReviews(), goals=db.goals.filter(g=>g.week===week);
+    return `<div class="row between card"><div class="row">
+      <button class="icon" data-act="prev" aria-label="Semana anterior">${ic('chevron-left')}</button>
+      <h2>${br(week)} a ${br(add(week,6))}</h2>
+      <button class="icon" data-act="next" aria-label="Próxima semana">${ic('chevron-right')}</button>
+      <button data-act="now">Hoje</button></div>
+      <div class="row"><button data-act="dup">${ic('copy')} Duplicar semana anterior</button><button data-act="reset">${ic('rotate-ccw')} Resetar semana</button></div>
+      <div style="width:100%"><span class="mut">Semana: ${done}/${l.length} sessões (${pct(done,l.length)}%)</span>${bar(pct(done,l.length))}</div></div>
+    <div class="week">${DAYS.map((name,d)=>{
+      const date=add(week,d), dl=l.filter(b=>b.day===d), dd=dl.filter(b=>b.done).length;
+      return `<section class="day ${date===today()?'today':''}" data-day="${d}">
+        <div class="row between"><b>${name} <span class="mut">${br(date)}</span></b><button class="icon" data-act="addb" data-id="${d}" aria-label="Adicionar em ${name}">${ic('plus')}</button></div>
+        ${bar(pct(dd,dl.length))}
+        ${SHIFTS.map((sh,i)=>`<div class="shift" data-day="${d}" data-shift="${i}"><span class="mut">${sh}</span>${dl.filter(b=>b.shift===i).sort((a,b)=>a.time.localeCompare(b.time)).map(b=>{
+          const s=subj(b.subject)||{name:'?',color:'#888888'};
+          return `<div class="block ${b.done?'done':''}" draggable="true" data-block="${b.id}" style="--c:${s.color}">
+            <div class="row between" style="flex-wrap:nowrap"><input type="checkbox" data-chg="done" data-id="${b.id}" ${b.done?'checked':''} aria-label="Concluir ${esc(s.name)}">
+            <b class="t" style="flex:1;min-width:0">${esc(s.name)}</b><button class="icon" data-act="editb" data-id="${b.id}" aria-label="Editar ou mover">${ic('pencil')}</button></div>
+            <div class="t">${esc(b.title)}</div><div class="row between"><span class="mut">${esc(b.time)} ${b.min} min</span><button class="icon" data-act="note" data-id="${b.subject}" aria-label="Abrir caderno de ${esc(s.name)}">${ic('notebook-pen')} <span class="mut">Caderno</span></button></div></div>`}).join('')}</div>`).join('')}
+      </section>`}).join('')}</div>
+    <div class="grid">
+      <div class="card"><h3>Metas da semana</h3>${goals.map(g=>`<div class="row" style="flex-wrap:nowrap;margin:4px 0"><input type="checkbox" data-chg="goal" data-id="${g.id}" ${g.done?'checked':''}><span style="flex:1">${esc(g.text)}</span><button class="icon" data-act="delg" data-id="${g.id}" aria-label="Excluir meta">${ic('x')}</button></div>`).join('')}
+        <button data-act="addg">${ic('plus')} Meta</button></div>
+      <div class="card"><h3>Revisões para hoje</h3>${rev.map(r=>`<label class="row" style="margin:4px 0"><input type="checkbox" data-chg="check" data-id="${r.t.id}" data-i="${r.i}"><span><span class="dot" style="--c:${r.s.color}"></span> ${esc(r.t.name)}: ${CHECKS[r.i]} (desde ${br(r.when)})</span></label>`).join('')||'<span class="mut">Nada pendente. Marque "Teoria" em um assunto para agendar as revisões.</span>'}</div>
+    </div>`;
+  },
+  materias(){
+    const order=s=>PRIOS.indexOf(s.priority);
+    return `<div class="row between card"><h2>Matérias & Tópicos</h2><button class="primary" data-act="adds">+ Nova Matéria</button></div>
+    <div class="grid">${[...db.subjects].sort((a,b)=>order(a)-order(b)).map(s=>`<div class="card" style="border-top:4px solid ${s.color}">
+      <div class="row between"><div><b>${esc(s.name)}</b><div class="mut">Prioridade ${s.priority.toLowerCase()} · meta ${s.goal}h/semana · ${pct(s.topics.filter(t=>t.status==='Dominado').length,s.topics.length)}% dominado</div></div>
+      <button class="icon" data-act="edits" data-id="${s.id}" aria-label="Editar matéria">${ic('pencil')}</button></div>
+      ${s.topics.map(t=>`<div class="topic"><div class="row between"><span>${esc(t.name)}</span><div class="row">
+        <select data-chg="status" data-id="${t.id}" aria-label="Status">${STATUS.map(x=>`<option ${x===t.status?'selected':''}>${x}</option>`).join('')}</select>
+        <button class="icon" data-act="editt" data-id="${t.id}" aria-label="Editar assunto">${ic('pencil')}</button></div></div>
+        <div class="row checks">${CHECKS.map((c,i)=>`<label><input type="checkbox" data-chg="check" data-id="${t.id}" data-i="${i}" ${t.checks[i]?'checked':''}>${c}</label>`).join('')}</div></div>`).join('')}
+      <button data-act="addt" data-id="${s.id}" style="margin-top:8px">${ic('plus')} Assunto</button></div>`).join('')||'<p class="mut">Nenhuma matéria cadastrada.</p>'}</div>`;
+  },
+  pomodoro(){
+    const p=db.pomo, todays=blocks(monday(today())).filter(b=>b.day===(new Date().getDay()+6)%7);
+    const opts=[...todays.map(b=>['b:'+b.id,`Sessão de hoje: ${subj(b.subject)?.name} – ${b.title}`]),...db.subjects.map(s=>['s:'+s.id,'Matéria: '+s.name])];
+    if(!opts.some(o=>o[0]===p.target)) p.target=opts[0]?.[0]||'';
+    return `<div class="card" style="max-width:560px;margin:auto;text-align:center">
+      <h2>${p.mode==='focus'?'Foco':'Pausa'}</h2><div class="timer" id="clock">${clockText()}</div>
+      ${select('Somar o tempo em','target',opts,p.target).replace('<select','<select data-chg="target"')}
+      <div class="row" style="justify-content:center;margin:12px 0">
+        <button class="primary" data-act="toggle">${p.end?ic('pause')+' Pausar':ic('play')+' Iniciar'}</button>
+        <button data-act="stop">${ic('square')} Encerrar e salvar</button></div>
+      <div class="row" style="justify-content:center">${[[25,5],[50,10]].map(([f,r])=>`<button data-act="preset" data-id="${f}-${r}">${f}/${r}</button>`).join('')}<button data-act="custom">Personalizar</button></div>
+      <p class="mut">Atual: ${p.focus} min de foco e ${p.rest} min de pausa</p></div>`;
+  },
+  desempenho(){
+    const all=studied().filter(x=>inWeek(x.date)), total=all.reduce((a,x)=>a+x.min,0), goal=db.subjects.reduce((a,s)=>a+s.goal,0)*60;
+    const l=blocks(), checks=db.subjects.flatMap(s=>s.topics.flatMap(t=>t.checks));
+    const qs=db.questions.filter(q=>inWeek(q.date));
+    return `<div class="row between card"><h2>Semana de ${br(week)}</h2><div class="row"><button class="icon" data-act="prev" aria-label="Semana anterior">${ic('chevron-left')}</button><button class="icon" data-act="next" aria-label="Próxima semana">${ic('chevron-right')}</button><button class="primary" data-act="addq">Registrar questões</button></div></div>
+    <div class="grid" style="margin-bottom:12px">
+      <div class="card kpi"><b>${hrs(total)}</b><span class="mut">de ${hrs(goal)} de meta</span>${bar(pct(total,goal))}</div>
+      <div class="card kpi"><b>${pct(l.filter(b=>b.done).length,l.length)}%</b><span class="mut">das sessões da semana</span></div>
+      <div class="card kpi"><b>${pct(checks.filter(Boolean).length,checks.length)}%</b><span class="mut">dos ciclos de estudo (geral)</span></div>
+      <div class="card kpi"><b>${qs.reduce((a,q)=>a+q.total,0)}</b><span class="mut">questões · ${qs.reduce((a,q)=>a+q.right,0)} acertos</span></div></div>
+    <div class="grid"><div class="card"><h3>Horas x meta</h3><div class="chart"><canvas id="c1"></canvas></div></div>
+      <div class="card"><h3>Acertos e erros na semana</h3><div class="chart"><canvas id="c2"></canvas></div></div></div>
+    <div class="card" style="margin-top:12px"><h3>Por matéria</h3>${db.subjects.map(s=>{
+      const m=all.filter(x=>x.subject===s.id).reduce((a,x)=>a+x.min,0), q=qs.filter(x=>x.subject===s.id), t=q.reduce((a,x)=>a+x.total,0), r=q.reduce((a,x)=>a+x.right,0);
+      return `<p><span class="dot" style="--c:${s.color}"></span> ${esc(s.name)}: ${hrs(m)} de ${s.goal}h · ${t} questões, ${r} acertos, ${t-r} erros</p>${bar(pct(m,s.goal*60))}`}).join('')}
+      ${qs.map(q=>`<div class="row between mut"><span>${br(q.date)} · ${esc(subj(q.subject)?.name)}: ${q.right}/${q.total}</span><button class="icon" data-act="delq" data-id="${q.id}" aria-label="Excluir registro">${ic('x')}</button></div>`).join('')}</div>
+    <div class="card"><div class="row between"><h3>Anotações e caderno de erros</h3><div class="row"><select data-chg="filter" aria-label="Filtrar por matéria" style="width:auto"><option value="">Todas as matérias</option>${subjectOpts().map(([v,t])=>`<option value="${v}" ${v===noteFilter?'selected':''}>${esc(t)}</option>`).join('')}</select><button data-act="addn">${ic('plus')} Nota</button></div></div>
+      ${db.notes.filter(n=>!noteFilter||n.subject===noteFilter).slice().reverse().map(n=>`<div class="topic"><div class="row between"><span class="mut">${esc(subj(n.subject)?.name||'Geral')}${n.date?' · '+br(n.date):''}</span><button class="icon" data-act="editn" data-id="${n.id}" aria-label="Editar nota">${ic('pencil')}</button></div><div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(n.text)}</div></div>`).join('')||'<p class="mut">Nenhuma anotação.</p>'}</div>`;
+  },
+  config(){
+    return `<div class="card"><h2>Configurações e backup</h2><p class="mut">Conta: ${esc(user.name)} (${esc(user.email)}). Os dados são salvos na sua conta e uma cópia fica neste aparelho.</p>
+    <div class="row"><button class="primary" data-act="export">${ic('download')} Exportar backup .json</button><button data-act="import">${ic('upload')} Importar backup .json</button><input type="file" id="file" accept=".json,application/json" data-chg="file" hidden>${store.get(KEY)?`<button data-act="legacy">Importar dados antigos deste navegador</button>`:''}</div></div>
+    <div class="card"><h3>Sincronização com MySQL</h3>
+    <p class="mut">Automática a cada alteração. Use os botões para forçar.</p>
+    <div class="row"><button class="primary" data-act="sync">Sincronizar agora</button><button data-act="push">Enviar para MySQL (Push)</button><button data-act="pull">Baixar do MySQL (Pull)</button></div>
+    <p class="mut">${esc(syncDetail)}</p></div>
+    <div class="card"><h3>Começar do zero</h3><p class="mut">Apaga os exemplos e todos os seus registros.</p><button data-act="wipe">${ic('trash-2')} Apagar tudo</button></div>`;
+  }
+};
+function editNote(n){
+  const acts=[['Salvar',f=>{
+    if(!f.text.trim()) return false;
+    const data={subject:f.subject,date:f.date,text:f.text};
+    if(n) Object.assign(n,data); else db.notes.push({id:uid(),...data});
+  }]];
+  if(n) acts.push(['Excluir',()=>{db.notes=db.notes.filter(x=>x!==n)}]);
+  modal(n?'Editar nota':'Nova nota',select('Matéria','subject',[['geral','Geral'],...subjectOpts()],n?.subject)+field('Dia','date',n?n.date:today(),'type="date"')+`<label>Anotação<textarea name="text" required>${esc(n?.text)}</textarea></label>`,acts);
+}
+function drawCharts(){
+  if(!window.Chart) return;
+  Chart.defaults.color='#98a0b0'; Chart.defaults.borderColor='#2a2f3a';
+  const all=studied().filter(x=>inWeek(x.date)), qs=db.questions.filter(q=>inWeek(q.date)), labels=db.subjects.map(s=>s.name);
+  const sum=(l,id,k)=>l.filter(x=>x.subject===id).reduce((a,x)=>a+x[k],0);
+  const mk=(id,datasets,stacked)=>charts.push(new Chart($(id),{type:'bar',data:{labels,datasets},options:{responsive:true,maintainAspectRatio:false,animation:false,scales:{x:{stacked},y:{stacked,beginAtZero:true}}}}));
+  mk('#c1',[{label:'Estudadas (h)',data:db.subjects.map(s=>+(sum(all,s.id,'min')/60).toFixed(2)),backgroundColor:db.subjects.map(s=>s.color)},{label:'Meta (h)',data:db.subjects.map(s=>s.goal),backgroundColor:'#3a4050'}],false);
+  mk('#c2',[{label:'Acertos',data:db.subjects.map(s=>sum(qs,s.id,'right')),backgroundColor:'#34d399'},{label:'Erros',data:db.subjects.map(s=>sum(qs,s.id,'total')-sum(qs,s.id,'right')),backgroundColor:'#f87171'}],true);
+}
+function icons(){ window.lucide?.createIcons(); }
+function render(){
+  if(!user) return;
+  charts.forEach(c=>c.destroy()); charts=[];
+  $('#menu').innerHTML='<b class="logo">🎯 Meus Estudos</b>'+TABS.map(([id,i,t])=>`<button class="nav" data-act="tab" data-id="${id}" ${tab===id?'aria-current="page"':''}>${ic(i)}<span>${t}</span></button>`).join('');
+  header();
+  $('#view').innerHTML=VIEWS[tab]();
+  if(tab==='desempenho') drawCharts();
+  window.afterRender?.();
+  icons();
+}
+
+/* ========== Pomodoro ========== */
+let audio;
+const remaining=()=>db.pomo.end?Math.max(0,Math.round((db.pomo.end-Date.now())/1000)):db.pomo.left||db.pomo[db.pomo.mode]*60;
+const clockText=()=>{const s=remaining();return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`};
+function credit(min){
+  if(min<1) return;
+  const[type,id]=db.pomo.target.split(':');
+  if(type==='b'){
+    for(const l of Object.values(db.weeks)){ const b=l.find(x=>x.id===id); if(b){b.tracked+=min; return toast(`${min} min somados à sessão.`)} }
+  }
+  if(type==='s'&&subj(id)){ db.logs.push({date:today(),subject:id,min}); return toast(`${min} min somados a ${subj(id).name}.`); }
+  toast('Escolha uma matéria para somar o tempo.');
+}
+function beep(){
+  if(!audio) return;
+  const o=audio.createOscillator(), g=audio.createGain();
+  o.connect(g); g.connect(audio.destination); o.frequency.value=880; g.gain.value=.15; o.start(); o.stop(audio.currentTime+.6);
+}
+function tick(){
+  if(!user){document.title='Cronograma de Estudos';return}
+  const p=db.pomo;
+  if(p.end){
+    if(!remaining()){
+      const was=p.mode;
+      if(was==='focus') credit(p.focus);
+      p.end=0; p.left=0; p.mode=was==='focus'?'rest':'focus';
+      beep(); if(was==='rest') toast('Pausa encerrada.');
+      commit();
+    }
+    document.title=`${clockText()} · ${p.mode==='focus'?'Foco':'Pausa'}`;
+  } else document.title='Cronograma de Estudos';
+  const c=$('#clock'); if(c) c.textContent=clockText();
+}
+
+/* ========== Sincronização ========== */
+/* A sessão vai no cookie HttpOnly (o JavaScript não o lê); o token CSRF vai no cabeçalho. */
+const http=axios.create({timeout:15000,withCredentials:true});
+let csrf='';
+http.interceptors.request.use(c=>{ if(csrf&&c.method!=='get') c.headers['X-CSRF-Token']=csrf; return c; });
+const errorText=e=>e.response?.data?.error||(e.response?'Erro '+e.response.status:'Servidor inacessível. Verifique a conexão.');
+/* base: versão do banco vista por último; local: updatedAt local já sincronizado */
+let cfg={base:null,local:''};
+const cfgKey=()=>`cronograma-sync:u${user.id}`;
+const saveCfg=()=>store.set(cfgKey(),JSON.stringify(cfg));
+/* epoch muda a cada entrada/saída: respostas de uma sessão anterior são descartadas */
+let syncLabel='⚪ Carregando', syncDetail='', syncTimer, busy=false, epoch=0;
+const when=v=>v?new Date(v).toLocaleString('pt-BR'):'nunca';
+const dirty=()=>db.updatedAt!==''&&db.updatedAt!==cfg.local;
+function status(label,detail=''){
+  syncLabel=label;syncDetail=detail;
+  const el=$('#syncStatus'); if(el){el.textContent=label;el.title=detail}
+  if(user&&tab==='config'&&!$('#dlg').open&&!document.activeElement?.matches('input')) render();
+}
+function scheduleSync(delay=1500){
+  status('🟡 Alterações pendentes','Salvas neste aparelho; serão enviadas à sua conta.');
+  clearTimeout(syncTimer);
+  syncTimer=setTimeout(()=>runSync('auto'),delay);
+}
+function done(version,localAt){
+  cfg.base=version;cfg.local=localAt;saveCfg();
+  if(db.updatedAt===localAt) status('🟢 Sincronizado',version?'Versão do banco: '+when(version):'Conta nova: será salva na primeira alteração.');
+  else scheduleSync();
+}
+async function send(base,force){
+  const run=epoch;
+  const snapshot=structuredClone(db);
+  if(!snapshot.updatedAt) snapshot.updatedAt=db.updatedAt=new Date().toISOString();
+  const {data}=await http.put('/api/cronograma',{payload:snapshot,baseUpdatedAt:base,force});
+  if(run!==epoch) return;
+  done(data.updated_at,snapshot.updatedAt);
+  writeCache();
+}
+function apply(remote){
+  const data=clean(remote.payload); /* lança erro antes de tocar no cache se o conteúdo for inválido */
+  store.set(cacheKey()+'-antes-do-pull',JSON.stringify(db));
+  db=data;if(!db.updatedAt) db.updatedAt=remote.updated_at;
+  lastSig=sig(db);clearTimeout(syncTimer);
+  writeCache();
+  done(remote.updated_at,db.updatedAt);
+  render();
+}
+function ask(title,remote,label,action){
+  const newer=Date.parse(remote.payload?.updatedAt)>Date.parse(db.updatedAt);
+  modal(title,`<p>Banco: ${esc(when(remote.updated_at))}<br>Este aparelho: ${esc(when(db.updatedAt))}</p><p>${newer?'O banco tem a edição mais recente.':'Este aparelho tem a edição mais recente.'} O lado substituído perde as diferenças. Se precisar, cancele e exporte um backup.</p>`,
+    [[label,()=>{runSync(action,true)}]]);
+}
+/* mode: auto | manual | push | pull. Retorna true se conseguiu falar com o banco. */
+async function runSync(mode,confirmed=false){
+  if(!user) return false;
+  if(busy){ if(mode==='auto') scheduleSync(); return false; }
+  const run=epoch;
+  busy=true;clearTimeout(syncTimer);status('🔵 Sincronizando');
+  try{
+    const before=db.updatedAt;
+    const {data:remote}=await http.get('/api/cronograma'); /* {payload:null, updated_at:null} se vazio */
+    if(run!==epoch) return false;
+    if(remote.userId!==user.id){location.reload();return false} /* outra conta entrou em outra aba */
+    const changed=remote.updated_at!==cfg.base;
+    const conflict=()=>{status('🔴 Conflito','O banco e este aparelho mudaram. Clique para resolver.')};
+    if(mode==='push'){
+      if(remote.payload&&changed&&!confirmed){conflict();ask('Sobrescrever o banco?',remote,'Enviar mesmo assim','push')}
+      else await send(remote.updated_at,false);
+    }else if(mode==='pull'){
+      if(!remote.payload){done(null,db.updatedAt);toast('Não há nada no banco.')}
+      else if(dirty()&&!confirmed){status('🟡 Alterações pendentes');ask('Substituir os dados deste aparelho?',remote,'Baixar mesmo assim','pull')}
+      else apply(remote);
+    }else if(!remote.payload){
+      if(db.updatedAt) await send(null,false); else done(null,'');
+    }else if(!changed){
+      if(dirty()) await send(cfg.base,false); else done(remote.updated_at,db.updatedAt);
+    }else if(sig(clean(remote.payload))===sig(db)){
+      done(remote.updated_at,db.updatedAt); /* mesmo conteúdo: não há conflito */
+    }else if(!dirty()&&db.updatedAt===before&&!$('#dlg').open){
+      apply(remote);
+    }else{
+      conflict();
+      if(mode==='manual') modal('Conflito de versões',`<p>Banco: ${esc(when(remote.updated_at))}<br>Este aparelho: ${esc(when(db.updatedAt))}</p><p>${Date.parse(remote.payload.updatedAt)>Date.parse(db.updatedAt)?'O banco tem a edição mais recente.':'Este aparelho tem a edição mais recente.'} Qual versão manter?</p>`,
+        [['Manter este aparelho',()=>{runSync('push',true)}],['Usar a do banco',()=>{runSync('pull',true)}]]);
+      else toast('Conflito de sincronização. Clique no indicador de status.');
+    }
+    return true;
+  }catch(e){
+    if(run!==epoch) return false;
+    const code=e.response?.status;
+    if(code===401){ leave('Sua sessão expirou. Entre novamente.'); return false; }
+    if(code===403&&e.response.data?.code==='CSRF'){ await renewCsrf(run); return false; }
+    if(!e.response&&e.isAxiosError){ status('⚪ Offline','Sem conexão com o servidor. Os dados continuam neste aparelho.'); clearTimeout(syncTimer); syncTimer=setTimeout(()=>runSync('auto'),15000); }
+    else if(code===409) scheduleSync();
+    else status('🔴 Erro',errorText(e));
+    if(mode!=='auto') toast(syncDetail);
+    return false;
+  }finally{ if(run===epoch) busy=false; }
+}
+async function renewCsrf(run){
+  try{
+    const {data}=await http.get('/api/me');
+    if(run!==epoch) return;
+    if(data.user.id!==user.id) return location.reload();
+    csrf=data.csrfToken;scheduleSync();
+  }catch(e){
+    if(run===epoch&&e.response?.status===401) leave('Sua sessão expirou. Entre novamente.');
+  }
+}
+window.addEventListener('online',()=>{if(user) runSync('auto')});
+/* Ao voltar para a aba (ex.: no celular), busca o que mudou em outro aparelho */
+document.addEventListener('visibilitychange',()=>{if(user&&!document.hidden&&!$('#dlg').open) runSync('auto')});
+/* Saída ou troca de conta em outra aba */
+window.addEventListener('storage',e=>{
+  if(!user||e.key!==LAST_USER) return;
+  let other=null; try{other=JSON.parse(e.newValue)}catch{}
+  if(other?.id!==user.id) location.reload();
+});
+
+/* ========== Autenticação ========== */
+function show(screen){ /* 'boot' | 'auth' | 'app' */
+  const app=screen==='app';
+  $('#gate').hidden=app; $('#menu').hidden=!app; $('main').hidden=!app;
+  $('#boot').hidden=screen!=='boot'; $('#auth').hidden=screen!=='auth';
+  document.body.classList.toggle('gated',!app);
+}
+function bootMessage(text,retry){
+  show('boot'); $('#bootMsg').textContent=text; $('#bootActions').hidden=!retry;
+}
+function authMsg(text,ok=false){const el=$('#authMsg');el.textContent=text;el.className=ok?'ok':''}
+function leave(message='',ok=false){
+  epoch++;clearTimeout(syncTimer);busy=false;csrf='';
+  if($('#dlg').open) $('#dlg').close();
+  charts.forEach(c=>c.destroy()); charts=[];
+  user=null;db=null;noteFilter='';
+  $('#view').innerHTML='';$('#head').innerHTML='';$('#dlg').innerHTML='';$('#toast').hidden=true;
+  $('#authForm').reset();window.onLeave?.();authMsg(message,ok);show('auth');
+}
+async function enter(session){
+  const run=++epoch;
+  user=session.user;csrf=session.csrfToken||'';busy=false;
+  store.set(LAST_USER,JSON.stringify(user));
+  cfg={base:null,local:''};
+  try{Object.assign(cfg,JSON.parse(store.get(cfgKey()))||{})}catch{}
+  const raw=store.get(cacheKey());
+  let cached=null;
+  if(raw){ try{cached=clean(JSON.parse(raw))}catch{store.set(cacheKey()+'-corrompido',raw)} }
+  if(!cached) cfg={base:null,local:''};
+  db=cached||sample();lastSig=sig(db);
+  tab='semana';week=monday(today());noteFilter='';
+  if(cached){ show('app'); render(); return runSync('auto'); }
+  /* Sem cópia neste aparelho: só mostra o app depois de consultar o banco */
+  bootMessage('Carregando seu cronograma…');
+  const ok=await runSync('auto');
+  if(run!==epoch) return;
+  if(ok){ show('app'); render(); }
+  else { const failed=syncDetail; epoch++; clearTimeout(syncTimer); user=null; db=null; bootMessage('Não foi possível carregar seu cronograma. '+failed,true); }
+}
+async function boot(){
+  bootMessage('Carregando…');
+  try{
+    const {data}=await http.get('/api/me');
+    await enter(data);
+  }catch(e){
+    if(e.response?.status===401) return leave();
+    let last=null; try{last=JSON.parse(store.get(LAST_USER))}catch{}
+    if(!e.response&&last&&store.get(`${KEY}:u${last.id}`)) return enter({user:last}); /* sem conexão: usa a cópia local */
+    bootMessage(errorText(e),true);
+  }
+}
+async function logout(){
+  /* tenta enviar o que falta antes de sair */
+  for(let i=0;i<50&&busy;i++) await new Promise(r=>setTimeout(r,100));
+  if(!user) return;
+  if(dirty()) await runSync('auto');
+  await window.beforeLogout?.();
+  if(!user) return;
+  if(dirty()) return modal('Sair da conta','<p>Há alterações ainda não enviadas. Elas ficam guardadas neste aparelho e serão enviadas quando você entrar de novo.</p>',[['Sair mesmo assim',()=>{endSession(true)}]]);
+  await endSession(false);
+}
+async function endSession(keepCache){
+  try{
+    if(!csrf) csrf=(await http.get('/api/me')).data.csrfToken;
+    await http.post('/api/logout',{});
+  }catch(e){
+    if(e.response?.status!==401) return user?toast('Não foi possível sair: '+errorText(e)):bootMessage(errorText(e),true);
+  }
+  if(user&&!keepCache) [cacheKey(),cacheKey()+'-antes-do-pull',cfgKey()].forEach(store.del);
+  store.del(LAST_USER);
+  leave('Você saiu da conta.',true);
+}
+$('#bootRetry').onclick=()=>boot();
+$('#bootLogout').onclick=()=>{csrf='';endSession(true)};
+$('#authForm').onsubmit=async e=>{
+  e.preventDefault();
+  const f=Object.fromEntries(new FormData(e.target));
+  const email=f.email.trim(), password=f.password;
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return authMsg('Informe um e-mail válido.');
+  if(!password) return authMsg('Informe a senha.');
+  const button=$('#authSubmit');button.disabled=true;authMsg('Aguarde…',true);
+  try{
+    const {data}=await http.post('/api/login',{email,password});
+    e.target.reset();authMsg('');
+    await enter(data);
+    if(user) toast(`Bem-vindo(a), ${user.name}!`);
+  }catch(err){ authMsg(errorText(err)); }
+  finally{ button.disabled=false; }
+};
+
+/* ========== Eventos ========== */
+const findTopic=id=>{for(const s of db.subjects){const t=s.topics.find(t=>t.id===id);if(t)return[s,t]}return[]};
+const block=id=>blocks().find(b=>b.id===id);
+const ACTIONS={
+  sync:()=>runSync('manual'),
+  push:()=>runSync('push'), pull:()=>runSync('pull'),
+  logout:()=>logout(),
+  legacy:()=>modal('Importar dados antigos','<p>São os dados salvos neste navegador antes do login existir. Importe apenas se forem seus: eles substituem o cronograma desta conta.</p>',[['Importar',()=>{
+    try{db=clean(JSON.parse(store.get(KEY)))}catch{toast('Os dados antigos não puderam ser lidos.')}
+  }]]),
+  tab:id=>{tab=id;render()},
+  prev:()=>{week=add(week,-7);render()},
+  next:()=>{week=add(week,7);render()},
+  now:()=>{week=monday(today());render()},
+  addb:d=>editBlock(null,+d), editb:id=>editBlock(block(id)),
+  adds:()=>editSubject(), edits:id=>editSubject(subj(id)),
+  addt:id=>editTopic(subj(id)), editt:id=>editTopic(...findTopic(id)),
+  addn:()=>editNote(), editn:id=>editNote(db.notes.find(n=>n.id===id)),
+  addg:()=>modal('Nova meta',field('Meta','text','','required'),[['Salvar',f=>{if(!f.text.trim())return false;db.goals.push({id:uid(),week,text:f.text.trim(),done:false})}]]),
+  delg:id=>{db.goals=db.goals.filter(g=>g.id!==id);commit()},
+  delq:id=>{db.questions=db.questions.filter(q=>q.id!==id);commit()},
+  addq:()=>db.subjects.length?modal('Registrar questões',select('Matéria','subject',subjectOpts())+field('Dia','date',today(),'type="date" required')+field('Questões feitas','total',10,'type="number" min="1" required')+field('Acertos','right',0,'type="number" min="0" required'),
+    [['Salvar',f=>{if(+f.right>+f.total){toast('Acertos não pode passar do total.');return false}db.questions.push({id:uid(),date:f.date,subject:f.subject,total:+f.total,right:+f.right})}]]):toast('Cadastre uma matéria primeiro.'),
+  exam:()=>modal('Dados da prova',field('Nome do concurso','name',db.exam.name)+field('Data da prova','date',db.exam.date,'type="date"'),[['Salvar',f=>{db.exam={name:f.name||'Minha prova',date:f.date}}]]),
+  dup:()=>{
+    const prev=db.weeks[add(week,-7)]||[];
+    if(!prev.length) return toast('A semana anterior está vazia.');
+    const copy=()=>prev.map(b=>({...b,id:uid(),done:false,tracked:0}));
+    if(!blocks().length){db.weeks[week]=copy();return commit()}
+    modal('Duplicar semana anterior','<p>Esta semana já tem sessões.</p>',[['Adicionar às atuais',()=>{blocks().push(...copy())}],['Substituir as atuais',()=>{db.weeks[week]=copy()}]]);
+  },
+  reset:()=>modal('Resetar semana','<p>Matérias e tópicos serão mantidos. Desmarcar ou apagar remove também o tempo somado nestas sessões.</p>',[
+    ['Só desmarcar',()=>{blocks().forEach(b=>{b.done=false;b.tracked=0})}],['Apagar as sessões',()=>{db.weeks[week]=[]}]]),
+  toggle:()=>{
+    const p=db.pomo;
+    try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}
+    if(p.end){p.left=remaining();p.end=0} else {p.end=Date.now()+remaining()*1000;p.left=0}
+    commit();
+  },
+  stop:()=>{
+    const p=db.pomo;
+    if(p.mode==='focus') credit(Math.floor((p.focus*60-remaining())/60));
+    p.end=0;p.left=0;p.mode='focus';commit();
+  },
+  preset:v=>{const[focus,rest]=v.split('-').map(Number);Object.assign(db.pomo,{focus,rest,mode:'focus',end:0,left:0});commit()},
+  custom:()=>modal('Personalizar Pomodoro',field('Foco (min)','focus',db.pomo.focus,'type="number" min="1" max="180" required')+field('Pausa (min)','rest',db.pomo.rest,'type="number" min="1" max="60" required'),[['Salvar',f=>{Object.assign(db.pomo,{focus:+f.focus,rest:+f.rest,mode:'focus',end:0,left:0})}]]),
+  export:()=>{
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));
+    a.download=`backup-cronograma-${today()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  },
+  import:()=>$('#file').click(),
+  wipe:()=>modal('Apagar tudo','<p>Esta ação não pode ser desfeita.</p>',[['Apagar',()=>{db={...sample(),subjects:[],weeks:{},goals:[]}}]])
+};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&user)ACTIONS[b.dataset.act](b.dataset.id)});
+document.addEventListener('change',async e=>{
+  const el=e.target, k=el.dataset.chg, id=el.dataset.id;
+  if(!k||!user) return;
+  if(k==='done') block(id).done=el.checked;
+  if(k==='goal') db.goals.find(g=>g.id===id).done=el.checked;
+  if(k==='status') findTopic(id)[1].status=el.value;
+  if(k==='check'){ const t=findTopic(id)[1], i=+el.dataset.i; t.checks[i]=el.checked; if(i===0) t.theoryDate=el.checked?today():''; }
+  if(k==='target') db.pomo.target=el.value;
+  if(k==='filter') noteFilter=el.value;
+  if(k==='file'){
+    const f=el.files[0]; el.value=''; if(!f) return;
+    try{ const data=clean(JSON.parse(await f.text()));
+      return modal('Importar backup','<p>Os dados atuais serão substituídos pelos do arquivo.</p>',[['Importar',()=>{db=data}]]);
+    }catch{ return toast('Arquivo de backup inválido.'); }
+  }
+  commit();
+});
+/* Arrastar e soltar entre dias e turnos */
+let dragged;
+document.addEventListener('dragstart',e=>{const b=e.target.closest?.('[data-block]');if(b){dragged=b.dataset.block;e.dataTransfer.setData('text/plain',dragged)}});
+document.addEventListener('dragend',()=>dragged=null);
+document.addEventListener('dragover',e=>{const z=e.target.closest?.('[data-day]');document.querySelectorAll('.over').forEach(x=>x.classList.remove('over'));if(z&&dragged){e.preventDefault();z.classList.add('over')}});
+document.addEventListener('drop',e=>{
+  const z=e.target.closest?.('[data-day]'), b=dragged&&block(dragged);
+  if(!z||!b) return;
+  e.preventDefault(); b.day=+z.dataset.day; if(z.dataset.shift) b.shift=+z.dataset.shift; dragged=null; commit();
+});
+
+tick(); setInterval(tick,500);
+boot();
+</script>
+<script src="/app-caderno.js"></script>
+<script src="/app-promete.js"></script>
+</body>
+</html>
