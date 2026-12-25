@@ -170,7 +170,8 @@ function clean(d){
     updatedAt:typeof d.updatedAt==='string'&&!isNaN(Date.parse(d.updatedAt))?d.updatedAt:'',
     subjects:d.subjects.map(s=>({id:id(s.id),name:text(s.name),color:/^#[0-9a-f]{6}$/i.test(s.color)?s.color:'#818cf8',goal:num(s.goal),priority:PRIOS.includes(s.priority)?s.priority:'Média',
       topics:arr(s.topics).map(t=>({id:id(t.id),name:text(t.name),status:STATUS.includes(t.status)?t.status:OLD_STATUS[t.status]||STATUS[0],checks:CHECKS.map((_,i)=>!!t.checks?.[i]),theoryDate:date(t.theoryDate)}))})),
-    weeks:Object.fromEntries(Object.entries(d.weeks).filter(([k])=>date(k)).map(([k,l])=>[k,arr(l).map(b=>({id:id(b.id),day:Math.min(6,Math.floor(num(b.day))),shift:Math.min(2,Math.floor(num(b.shift))),time:text(b.time),subject:id(b.subject),title:text(b.title),min:num(b.min,60),done:!!b.done,tracked:num(b.tracked),topic:b.topic?id(b.topic):'',rev:REVIEW_DAYS.includes(+b.rev)?+b.rev:0,from:b.from?id(b.from):'',set:!!b.set,origin:b.origin==='auto'?'auto':'manual',tpl:b.tpl?id(b.tpl):'',lock:!!b.lock}))])),
+    weeks:Object.fromEntries(Object.entries(d.weeks).filter(([k])=>date(k)).map(([k,l])=>[k,arr(l).map(b=>({id:id(b.id),day:Math.min(6,Math.floor(num(b.day))),shift:Math.min(2,Math.floor(num(b.shift))),time:text(b.time),subject:id(b.subject),title:text(b.title),min:num(b.min,60),done:!!b.done,tracked:num(b.tracked),topic:b.topic?id(b.topic):'',rev:REVIEW_DAYS.includes(+b.rev)?+b.rev:0,from:b.from?id(b.from):'',set:!!b.set,origin:b.origin==='auto'?'auto':'manual',tpl:b.tpl?id(b.tpl):'',lock:!!b.lock,why:['atraso','ciclo'].includes(b.why)?b.why:'',late:date(b.late)}))])),
+    rolled:date(d.rolled),
     grid:d.grid&&date(d.grid.start)?{start:monday(d.grid.start),
       slots:arr(d.grid.slots).map(x=>({id:id(x.id),day:Math.min(6,Math.floor(num(x.day))),shift:Math.min(2,Math.floor(num(x.shift))),time:text(x.time),subject:id(x.subject),min:num(x.min,60)})),
       skip:arr(d.grid.skip).map(k=>text(k).replace(/[^\w:|-]/g,''))}:null,
@@ -247,13 +248,14 @@ function topicOf(b){
   return t?[s,t]:null;
 }
 function addBlock(date,data){
-  const b={id:uid(),day:weekdayOf(date),shift:0,time:'',title:'',min:60,done:false,tracked:0,topic:'',rev:0,from:'',set:false,origin:'manual',tpl:'',lock:false,...data};
+  const b={id:uid(),day:weekdayOf(date),shift:0,time:'',title:'',min:60,done:false,tracked:0,topic:'',rev:0,from:'',set:false,origin:'manual',tpl:'',lock:false,why:'',late:'',...data};
   blocks(monday(date)).push(b);
   return b;
 }
 /* Concluir uma sessão de estudo agenda revisões em 1, 7 e 30 dias; desmarcar desfaz as que não foram usadas. */
 function complete(w,b,checked){
   b.done=checked;
+  if(add(w,b.day)<today()) db.rolled=''; /* corrigir um dia passado refaz a fila de hoje */
   const found=topicOf(b), rev=revOf(b);
   if(!found) return;
   const[s,t]=found;
@@ -264,7 +266,7 @@ function complete(w,b,checked){
     return;
   }
   b.topic=t.id;
-  if(t.status===STATUS[0]) t.status=STATUS[1];
+  if(t.status===STATUS[0]||t.status===STATUS[2]) t.status=STATUS[1];
   t.checks[0]=true;
   const has=Object.values(db.weeks).some(l=>l.some(x=>x.subject===s.id&&revOf(x)&&topicOf(x)?.[1]===t));
   if(has||t.checks.slice(2).some(Boolean)) return;
@@ -336,7 +338,7 @@ function autoSessions(subjectIds,date,shift,min){
 
 /* ---------- Ações rápidas das sessões automáticas ---------- */
 const locked=b=>(b.done||b.tracked)?(toast('Sessão já iniciada ou concluída: desmarque ou zere o tempo antes de trocar.'),true):false;
-function setTopic(b,t){b.topic=t?.id||'';b.title=t?.name||''}
+function setTopic(b,t){b.topic=t?.id||'';b.title=t?.name||'';b.why='';b.late=''}
 function swapTopic(id){
   const[w,b]=findBlock(id), s=subj(b.subject); if(!s||locked(b)) return;
   if(!s.topics.length) return toast('Essa matéria não tem assuntos cadastrados.');
@@ -381,6 +383,21 @@ function removeBlock(id){
   if(b.done||b.tracked) return modal('Remover sessão','<p>O tempo registrado nesta sessão também será removido.</p>',[['Remover',drop]]);
   drop();commit();
 }
+/* Indicador discreto de atraso ou ciclo. */
+function whyTag(b,date){
+  const tag=(text,tip)=>`<div class="mut" title="${tip}">${text}</div>`;
+  const t=!b.done&&!revOf(b)&&date<today()&&topicOf(b)?.[1];
+  if(t){
+    let next='';
+    for(const[w,l]of Object.entries(db.weeks)) for(const x of l){
+      const d=add(w,x.day);
+      if(d>=today()&&x.subject===b.subject&&topicOf(x)?.[1]===t&&(!next||d<next)) next=d;
+    }
+    return tag(next?`Atrasada → ${br(next)}`:'Atrasada','Não concluída na data');
+  }
+  if(b.why==='atraso') return tag(`↻ Reagendado por atraso (${br(b.late)})`,'Não foi concluído na data e passou para esta sessão');
+  return b.why==='ciclo'?tag('⟳ Ciclo de revisão','Assunto já estudado que voltou à fila'):'';
+}
 function quickActions(b){
   if(b.origin!=='auto'&&!b.lock&&!b.tpl) return '';
   const btn=(act,icon,label)=>`<button class="icon" data-act="${act}" data-id="${b.id}" title="${label}" aria-label="${label}">${ic(icon)}</button>`;
@@ -415,55 +432,63 @@ function setGrid(start){
   db.grid={start,slots:list.map(slotOf),skip:db.grid?.start===start?db.grid.skip:[]};
   project(true);
 }
-function accuracy(topicId){
-  let total=0, right=0;
-  for(const q of db.questions) if(q.topic===topicId){total+=q.total;right+=q.right}
-  return total?right/total:null;
+/* ---------- Fila de assuntos, atraso e ciclo ---------- */
+const LATE_DAYS=30;
+/* Só entram na cascata as sessões automáticas com assunto puro: o que você digitou ou travou não muda. */
+const inQueue=b=>!revOf(b)&&b.origin==='auto'&&!b.lock&&!b.done&&!b.tracked&&(!!b.tpl||!b.title||!!topicOf(b)&&b.title===topicOf(b)[1].name);
+/* Última vez que cada assunto foi estudado: sessão concluída ou "Teoria" marcada. */
+function studiedDates(){
+  const out=new Map(), put=(id,d)=>{if(d>(out.get(id)||''))out.set(id,d)};
+  for(const[w,l]of Object.entries(db.weeks)) for(const b of l){ const t=b.done&&topicOf(b)?.[1]; if(t) put(t.id,add(w,b.day)); }
+  for(const s of db.subjects) for(const t of s.topics) if(t.theoryDate) put(t.id,t.theoryDate);
+  return out;
 }
-/* 0 Não visto, 1 Revisar ou menos de 70% de acerto, 2 Em estudo, 3 Dominado */
-function tier(t){
-  if(t.status===STATUS[3]) return 3;
-  if(t.status===STATUS[0]) return 0;
-  const a=accuracy(t.id);
-  return t.status===STATUS[2]||(a!==null&&a<.7)?1:2;
+/* Sessões que passaram da data sem conclusão (últimos 30 dias), se o assunto não foi estudado depois. */
+function overdue(studied){
+  const out=new Map(), from=add(today(),-LATE_DAYS);
+  for(const w of Object.keys(db.weeks).sort()) for(const b of db.weeks[w]){
+    const d=add(w,b.day), t=!b.done&&!revOf(b)&&d<today()&&d>=from&&topicOf(b)?.[1];
+    if(t&&!((studied.get(t.id)||'')>=d)&&!out.has(t.id)) out.set(t.id,d);
+  }
+  return out;
 }
-/* Preenche os assuntos semana a semana. Cada matéria gira em rodadas: um assunto só volta depois que os
-   outros não dominados passaram, e o da semana anterior só se repete quando não há outra opção. */
-function assignTopics(free){
-  const state=new Map(), last=new Map();
-  const of=id=>state.get(id)||state.set(id,{round:new Set(),prev:new Set(),now:new Set()}).get(id);
-  const use=(s,t,w)=>{
-    const st=of(s.id);
-    st.now.add(t.id);st.round.add(t.id);last.set(t.id,w);
-    if(s.topics.every(x=>tier(x)===3||st.round.has(x.id))) st.round.clear();
-  };
-  let previous='';
-  for(const w of Object.keys(db.weeks).sort()){
-    const adjacent=previous&&add(previous,7)===w;
-    for(const st of state.values()){st.prev=adjacent?st.now:new Set();st.now=new Set()}
-    previous=w;
-    const list=db.weeks[w].filter(b=>!revOf(b));
-    for(const b of list) if(!free.has(b)){const f=topicOf(b); if(f) use(f[0],f[1],w)}
-    for(const b of list.filter(b=>free.has(b)).sort((a,c)=>a.day-c.day||a.shift-c.shift||a.time.localeCompare(c.time))){
-      const s=subj(b.subject), st=of(s.id);
-      let pool=s.topics.filter(t=>!st.now.has(t.id)&&!st.prev.has(t.id));
-      if(!pool.length) pool=s.topics.filter(t=>!st.now.has(t.id));
-      if(!pool.length) pool=s.topics;
-      const key=t=>[tier(t)===3?1:0,st.round.has(t.id)?1:0,tier(t),last.get(t.id)||'',accuracy(t.id)??1];
-      const better=(a,c)=>{const x=key(a),y=key(c),i=x.findIndex((v,i)=>v!==y[i]);return i>=0&&x[i]<y[i]};
-      const t=pool.reduce((best,t)=>!best||better(t,best)?t:best,null);
-      setTopic(b,t);
-      if(t) use(s,t,w);
-    }
+/* Uma fila por matéria: atrasados, não estudados, "Revisar" e, por último, o ciclo dos já estudados
+   (concluídos há mais tempo primeiro). Cada assunto alocado vai para o fim da fila. */
+function cascade(free){
+  const studied=studiedDates(), late=overdue(studied), state=new Map();
+  for(const s of db.subjects) for(const t of s.topics){
+    const done=studied.get(t.id)||'';
+    state.set(t.id,late.has(t.id)?{group:0,at:late.get(t.id)}
+      :t.status===STATUS[2]?{group:2,at:done}
+      :done||t.status===STATUS[3]?{group:3,at:done}:{group:1,at:''});
+  }
+  const list=[];
+  for(const[w,l]of Object.entries(db.weeks)) for(const b of l){
+    const date=add(w,b.day);
+    if(date>=today()&&!revOf(b)) list.push({b,date});
+  }
+  list.sort((x,y)=>x.date.localeCompare(y.date)||x.b.shift-y.b.shift||x.b.time.localeCompare(y.b.time));
+  /* O que já está fixo adiante não é repetido antes. */
+  for(const{b,date}of list) if(!free.has(b)){
+    const t=topicOf(b)?.[1];
+    if(t) state.set(t.id,{group:3,at:date});
+  }
+  for(const{b,date}of list){
+    if(!free.has(b)) continue;
+    const s=subj(b.subject); if(!s) continue;
+    const key=t=>{const x=state.get(t.id);return [x.group,x.at]};
+    const t=[...s.topics].sort((a,c)=>{const[g,x]=key(a),[h,y]=key(c);return g-h||x.localeCompare(y)})[0];
+    const x=t&&state.get(t.id), why=!x?'':x.group===0?'atraso':x.group===3&&x.at?'ciclo':'', from=why==='atraso'?x.at:'';
+    setTopic(b,t);
+    b.why=why;b.late=from;
+    if(t) state.set(t.id,{group:3,at:date});
   }
 }
-/* Cria e ajusta as semanas até a prova. A semana atual só muda com rebuild (atualização da Semana 1);
-   as seguintes acompanham o domínio e o aproveitamento mais recentes. */
-function project(rebuild=false){
+/* Cria e ajusta as semanas até a prova. A grade da semana atual só muda com rebuild (atualização da Semana 1). */
+function expandGrid(rebuild,created){
   const g=db.grid, exam=db.exam.date;
   if(!g||!exam||exam<=today()) return;
   const current=monday(today()), slots=g.slots.filter(x=>subj(x.subject)), byId=new Map(slots.map(x=>[x.id,x]));
-  const free=new Set();
   for(const[w,l]of Object.entries(db.weeks)) if(w>g.start)
     db.weeks[w]=l.filter(b=>!(b.tpl&&!revOf(b)&&isFree(w,b)&&(add(w,b.day)>=exam||((rebuild||w>current)&&!byId.has(b.tpl)))));
   for(let i=1;i<=MAX_WEEKS;i++){
@@ -484,11 +509,20 @@ function project(rebuild=false){
         const own=list.find(b=>!b.tpl&&!revOf(b)&&b.day===slot.day&&b.subject===slot.subject);
         if(own){own.tpl=slot.id;own.lock=true;continue}
         b=addBlock(date,{...slot,id:uid(),tpl:slot.id,origin:'auto'});
+        created.add(b);
       }
-      free.add(b);
     }
   }
-  assignTopics(free);
+}
+/* Os assuntos são redistribuídos de amanhã em diante. Os de hoje só mudam na primeira abertura do dia
+   (quando surgem os atrasos) ou ao atualizar a grade, para não trocar enquanto você estuda. */
+function project(rebuild=false){
+  const created=new Set(), from=rebuild||db.rolled!==today()?today():add(today(),1);
+  expandGrid(rebuild,created);
+  const free=new Set(created);
+  for(const[w,l]of Object.entries(db.weeks)) for(const b of l) if(add(w,b.day)>=from&&inQueue(b)) free.add(b);
+  cascade(free);
+  db.rolled=today();
 }
 function gridCard(){
   const g=db.grid, exam=db.exam.date, has=moldOf(week).length;
@@ -533,7 +567,7 @@ function editBlock(b,day=0,w=week){
     const t=subj(f.subject)?.topics.find(t=>t.id===f.topic);
     if(+f.shift<0) f.shift=freestShift(add(w,+f.day));
     const data={day:+f.day,shift:+f.shift,time:f.time,subject:f.subject,topic:f.topic,title:f.title.trim()||t?.name||'',min:+f.min};
-    if(b) Object.assign(b,data,{lock:true}); else blocks(w).push({id:uid(),done:false,tracked:0,rev:0,from:'',set:false,origin:'manual',tpl:'',lock:true,...data});
+    if(b) Object.assign(b,data,{lock:true,why:'',late:''}); else blocks(w).push({id:uid(),done:false,tracked:0,rev:0,from:'',set:false,origin:'manual',tpl:'',lock:true,...data});
   }]];
   if(b) acts.push(['Excluir',()=>dropBlocks(w,x=>x===b)]);
   const manual=select('Matéria','subject',subjectOpts(),v.subject)+`<label>Assunto<select name="topic">${topicOpts(v.subject)}</select></label>`+field('Tarefa (opcional se escolher o assunto)','title',v.title);
@@ -621,7 +655,7 @@ const VIEWS={
           return `<div class="block ${b.done?'done':''}" draggable="true" data-block="${b.id}" style="--c:${s.color}">
             <div class="row between" style="flex-wrap:nowrap"><input type="checkbox" data-chg="done" data-id="${b.id}" ${b.done?'checked':''} aria-label="Concluir ${esc(s.name)}">
             <b class="t" style="flex:1;min-width:0">${esc(s.name)}</b><button class="icon" data-act="editb" data-id="${b.id}" aria-label="Editar ou mover">${ic('pencil')}</button></div>
-            <div class="t">${esc(b.title)}</div><div class="row between"><span class="mut">${esc(b.time)} ${b.min} min</span><button class="icon" data-act="study" data-id="${b.id}" aria-label="Cronometrar esta sessão">${ic('play')}</button><button class="icon" data-act="note" data-id="${b.subject}" aria-label="Abrir caderno de ${esc(s.name)}">${ic('notebook-pen')} <span class="mut">Caderno</span></button></div>${quickActions(b)}</div>`}).join('')}</div>`).join('')}
+            <div class="t">${esc(b.title)}</div>${whyTag(b,date)}<div class="row between"><span class="mut">${esc(b.time)} ${b.min} min</span><button class="icon" data-act="study" data-id="${b.id}" aria-label="Cronometrar esta sessão">${ic('play')}</button><button class="icon" data-act="note" data-id="${b.subject}" aria-label="Abrir caderno de ${esc(s.name)}">${ic('notebook-pen')} <span class="mut">Caderno</span></button></div>${quickActions(b)}</div>`}).join('')}</div>`).join('')}
       </section>`}).join('')}</div>
     <div class="grid">
       <div class="card"><h3>Metas da semana</h3>${goals.map(g=>`<div class="row" style="flex-wrap:nowrap;margin:4px 0"><input type="checkbox" data-chg="goal" data-id="${g.id}" ${g.done?'checked':''}><span style="flex:1">${esc(g.text)}</span><button class="icon" data-act="delg" data-id="${g.id}" aria-label="Excluir meta">${ic('x')}</button></div>`).join('')}
@@ -763,6 +797,7 @@ function beep(){
 }
 function tick(){
   if(!user){document.title='Cronograma de Estudos';return}
+  if(lastDay!==today()){lastDay=today();runSync('auto')}
   const p=db.pomo;
   if(p.kind==='free'){
     document.title=p.since?`${clockText()} · Estudando`:'Cronograma de Estudos';
@@ -805,9 +840,13 @@ function scheduleSync(delay=1500){
 }
 function done(version,localAt){
   cfg.base=version;cfg.local=localAt;saveCfg();
+  if(db.updatedAt===localAt) setTimeout(roll);
   if(db.updatedAt===localAt) status('🟢 Sincronizado',version?'Versão do banco: '+when(version):'Conta nova: será salva na primeira alteração.');
   else scheduleSync();
 }
+/* Virada do dia: roda a cascata depois de sincronizar, para não criar conflito com outro aparelho. */
+function roll(){ if(user&&db.updatedAt&&db.rolled!==today()&&!$('#dlg').open) commit(); }
+let lastDay=today();
 async function send(base,force){
   const run=epoch;
   const snapshot=structuredClone(db);

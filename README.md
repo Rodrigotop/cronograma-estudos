@@ -43,11 +43,15 @@ Em **+** no dia, marque uma ou mais matérias. O sorteio não repete assunto na 
 ## Grade fixa até a prova
 1. Defina a data da prova (botão **Prova**).
 2. Monte as matérias de cada dia em uma semana e clique em **Usar esta semana como Semana 1**.
-3. A grade se repete até a véspera da prova. Os assuntos giram: não vistos primeiro, depois "Revisar" ou abaixo de
-   70% de acerto, depois "Em estudo"; dominados só quando não há outra opção. Com poucos assuntos, há repetição.
+3. A grade se repete até a véspera da prova.
 
 Editar, mover ou trocar uma sessão a trava (**Manual**); clique no cadeado para destravar. Se a Semana 1 mudar, o app
 pergunta antes de atualizar as próximas. Não há migração: a grade é salva junto com o cronograma.
+
+## Atraso e ciclo de estudo
+Sessão não concluída até o fim do dia (últimos 30 dias) leva o assunto para a próxima sessão automática da mesma
+matéria, e a fila anda. Ordem: atrasados, não estudados, "Revisar", e depois os já estudados, do mais antigo ao mais
+recente. Sessões travadas, concluídas, com tempo ou de texto próprio não mudam.
 
 ## Privacidade
 Mensagens, anexos e, se marcado, o cronograma vão para o Google Gemini. As anotações só vão quando você
