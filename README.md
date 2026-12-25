@@ -77,3 +77,12 @@ Publique novamente o commit anterior. As tabelas novas podem ficar no banco: o c
 
 ## Limitações
 Não há recuperação de senha por e-mail: não perca a sua. O limite de tentativas fica em memória.
+
+## Analisar print (caderno de erros)
+Na aba **Erros**, **Analisar print** envia uma imagem ou PDF ao Gemini e mostra uma prévia editável.
+Nada é gravado antes de **Aprovar e salvar**. Não precisa de migration.
+
+## Velocidade da Promete
+O chat e a análise de print usam o nível de raciocínio `low` (o gerador de cronograma usa `medium`).
+Cada chamada registra o tempo gasto nos logs do Railway (linha `Gemini: <modelo> <status> <ms>`).
+Um modelo que responde 404, 429 ou 503 é pulado por 1 minuto.

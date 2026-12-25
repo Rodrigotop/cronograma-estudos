@@ -1,5 +1,16 @@
 'use strict';
 /* ========== Promete IA: chat e gerador de cronograma ========== */
+/* Reduz imagens grandes antes do envio: sobe mais rápido e a IA lê mais depressa. */
+async function shrinkImage(file){
+  if(!/^image\/(png|jpeg|webp)$/.test(file.type)||file.size<400*1024) return file;
+  try{
+    const img=await createImageBitmap(file), scale=Math.min(1,2000/Math.max(img.width,img.height));
+    const c=document.createElement('canvas');c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);
+    const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
+    const blob=await new Promise(ok=>c.toBlob(ok,'image/jpeg',.85));
+    return blob&&blob.size<file.size?new File([blob],file.name,{type:'image/jpeg'}):file;
+  }catch{ return file; }
+}
 const promete=(()=>{
   let owner=null, mode='chat', conversations=[], messages=[], current=null, subject='', plan=null, form=null, pending=false, proposal=null, draft='';
   const box=()=>$('#promete');
@@ -64,7 +75,7 @@ const promete=(()=>{
     const bad=m=>({response:{data:{error:m}}});
     if(files.length>3) throw bad('Anexe no máximo 3 arquivos.');
     if(files.reduce((n,f)=>n+f.size,0)>6*1024*1024) throw bad('Anexos grandes demais (máximo de 6 MB no total).');
-    return Promise.all(files.map(f=>new Promise((ok,no)=>{
+    return Promise.all((await Promise.all(files.map(shrinkImage))).map(f=>new Promise((ok,no)=>{
       const mimeType=TEXT_FILE.test(f.name)?'text/plain':f.type;
       if(!/^(image\/(png|jpeg|webp)|application\/pdf|text\/plain)$/.test(mimeType)) return no(bad(`Formato não aceito: ${f.name}. Use imagem, PDF ou texto.`));
       const r=new FileReader();
@@ -309,6 +320,12 @@ const promete=(()=>{
     pApprove:()=>{
       if(!plan.sessions.length) return toast('A prévia está vazia.');
       modal('Salvar no cronograma',`<p>Adicionar ${plan.sessions.length} sessões?${plan.replace?' As sessões não iniciadas e não travadas do período serão substituídas.':''}</p>`,[['Confirmar',()=>{apply()}]]);
+    },
+    explainErr:id=>{
+      const x=db.errors.find(e=>e.id===id); if(!x) return;
+      if(pending||proposal){tab='promete';return render()}
+      subject=x.subject;mode='chat';current=null;messages=[];tab='promete';render();draw();
+      $('#pText').value=`Explique por que errei esta questão e como não errar de novo.\nQuestão: ${x.q}\nResposta certa: ${x.answer||'não anotada'}\nPor que errei: ${x.why||'não anotado'}`.slice(0,8000);
     },
     noteAsk:id=>{if(pending||proposal){tab='promete';return render()}subject=id;mode='chat';current=null;messages=[];tab='promete';render();draw();$('#pText').value='Analise minhas anotações e faça um resumo, apontando o que preciso revisar.'}
   });

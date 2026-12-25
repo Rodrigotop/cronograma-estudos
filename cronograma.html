@@ -74,6 +74,7 @@ label{display:block;color:var(--mut)}
 .kpi b{display:block;font-size:1.7rem}
 .chart{position:relative;height:260px}
 dialog{background:var(--card);color:var(--txt);border:1px solid var(--line2);border-radius:12px;padding:20px;width:min(460px,94vw);max-height:92vh;box-shadow:0 24px 60px #0009}
+dialog.wide{width:min(680px,96vw)}
 dialog::backdrop{background:rgba(2,6,23,.75)}
 dialog label{margin-bottom:10px}
 #toast{position:fixed;bottom:76px;right:16px;background:#1e293b;border:1px solid var(--ac);border-radius:8px;padding:11px 15px;z-index:9;max-width:90vw;box-shadow:0 10px 30px #0008}
@@ -242,6 +243,13 @@ const OLD_STATUS={'Não iniciado':STATUS[0],'Estudando':STATUS[1],'Revisão':STA
 const REVIEW_DAYS=[1,7,30];
 const CHECKS=['Teoria','Questões','Revisão 24h','Revisão 7d','Revisão 30d'];
 const PRIOS=['Alta','Média','Baixa'];
+const ERROR_KINDS={lacuna_teorica:'Lacuna de teoria',pegadinha_enunciado:'Pegadinha do enunciado',leitura_apressada:'Leitura apressada',confusao_conceito:'Confusão de conceito',calculo_ou_atencao:'Cálculo ou atenção',nao_identificado:'Não identificado'};
+/* Questões muito parecidas: compara as palavras (ignora as curtas). */
+function similarError(q){
+  const words=v=>new Set(norm(v).split(/[^a-z0-9]+/).filter(w=>w.length>3));
+  const a=words(q); if(a.size<3) return null;
+  return db.errors.find(e=>{const b=words(e.q);let n=0;a.forEach(w=>{if(b.has(w))n++});return n/(a.size+b.size-n)>=.6})||null;
+}
 
 /* ========== Estado e armazenamento ========== */
 const KEY='cronograma-estudos-v1';
@@ -275,7 +283,7 @@ function clean(d){
     logs:arr(d.logs).filter(l=>date(l.date)).map(l=>({date:l.date,subject:id(l.subject),topic:l.topic?id(l.topic):'',min:num(l.min)})),
     questions:arr(d.questions).filter(q=>date(q.date)).map(q=>({id:id(q.id),date:q.date,subject:id(q.subject),topic:q.topic?id(q.topic):'',total:num(q.total),right:Math.min(num(q.right),num(q.total))})),
     /* Caderno de erros: step = revisões acertadas (3 = dominado) */
-    errors:arr(d.errors).filter(x=>date(x.date)).map(x=>({id:id(x.id),date:x.date,subject:id(x.subject),topic:x.topic?id(x.topic):'',q:text(x.q),why:text(x.why),answer:text(x.answer),step:Math.min(3,Math.floor(num(x.step))),due:date(x.due)||x.date})),
+    errors:arr(d.errors).filter(x=>date(x.date)).map(x=>({id:id(x.id),date:x.date,subject:id(x.subject),topic:x.topic?id(x.topic):'',q:text(x.q),why:text(x.why),answer:text(x.answer),kind:ERROR_KINDS[x.kind]?x.kind:'',todo:arr(x.todo).map(text),avoid:arr(x.avoid).map(text),trigger:text(x.trigger),priority:Math.min(5,Math.floor(num(x.priority))),step:Math.min(3,Math.floor(num(x.step))),due:date(x.due)||x.date})),
     notes:arr(d.notes).map(n=>({id:id(n.id),subject:id(n.subject),date:date(n.date),text:text(n.text)})),
     goals:arr(d.goals).map(g=>({id:id(g.id),week:date(g.week),text:text(g.text),done:!!g.done})),
     exam:{name:text(d.exam?.name)||'Minha prova',date:date(d.exam?.date)},
@@ -640,6 +648,7 @@ function gridCard(){
 function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(t.timer);t.timer=setTimeout(()=>t.hidden=true,4000)}
 function modal(title,body,actions){
   const d=$('#dlg');
+  d.classList.remove('wide');
   d.innerHTML=`<form><h3>${esc(title)}</h3>${body}<div class="row" style="margin-top:12px">${actions.map((a,i)=>`<button ${i?'type="button"':''} class="${i?'':'primary'}" data-i="${i}">${a[0]}</button>`).join('')}<button type="button" data-x>Cancelar</button></div></form>`;
   const f=d.querySelector('form');
   const run=i=>{ if(actions[i][1](Object.fromEntries(new FormData(f)))!==false){d.close();commit()} };
@@ -734,7 +743,10 @@ function editError(x){
     [['Salvar',f=>{
       if(!f.q.trim()){toast('Escreva a questão.');return false}
       const data={subject:f.subject,topic:f.topic,q:f.q.trim(),answer:f.answer.trim(),why:f.why.trim()};
-      if(x) Object.assign(x,data); else db.errors.push({id:uid(),date:today(),step:0,due:add(today(),1),...data});
+      if(x) Object.assign(x,data); else{
+        if(similarError(data.q)) toast('Atenção: já existe uma questão parecida no caderno.');
+        db.errors.push({id:uid(),date:today(),step:0,due:add(today(),1),...data});
+      }
     }]]);
   const form=$('#dlg form');
   form.elements.subject.onchange=e=>{form.elements.topic.innerHTML=topics(e.target.value,'')};
@@ -871,19 +883,20 @@ const VIEWS={
       <button data-act="addt" data-id="${s.id}" style="margin-top:8px">${ic('plus')} Assunto</button></div>`).join('')||'<p class="mut">Nenhuma matéria cadastrada.</p>'}</div>`;
   },
   erros(){
-    const list=db.errors.filter(x=>!errorFilter||x.subject===errorFilter), due=list.filter(isDue);
+    const list=db.errors.filter(x=>!errorFilter||x.subject===errorFilter), due=list.filter(isDue).sort((a,b)=>(b.priority||0)-(a.priority||0));
     const open=list.filter(x=>x.step<3&&!isDue(x)).sort((a,b)=>a.due.localeCompare(b.due)), solved=list.filter(x=>x.step>=3);
     const card=x=>{
       const s=subj(x.subject)||{name:'?',color:'#888888'}, t=findTopic(x.topic)?.[1];
       return `<div class="card error" style="--c:${s.color}"><div class="row between"><span><span class="dot"></span> <b>${esc(s.name)}</b>${t?` <span class="mut">· ${esc(t.name)}</span>`:''}</span>
-        <span class="pill">${x.step>=3?'Dominado':isDue(x)?'Revisar hoje':'Volta em '+br(x.due)}</span></div>
+        <span class="row">${x.priority?`<span class="pill">Prioridade ${x.priority}</span>`:''}<span class="pill">${x.step>=3?'Dominado':isDue(x)?'Revisar hoje':'Volta em '+br(x.due)}</span></span></div>
         <p class="pre">${esc(x.q)}</p>
-        <details><summary>Ver resposta e motivo</summary><p class="pre"><b>Resposta certa:</b> ${esc(x.answer)||'<span class="mut">não anotada</span>'}</p><p class="pre"><b>Por que errei:</b> ${esc(x.why)||'<span class="mut">não anotado</span>'}</p></details>
+        <details><summary>Ver resposta e motivo</summary><p class="pre"><b>Resposta certa:</b> ${esc(x.answer)||'<span class="mut">não anotada</span>'}</p><p class="pre"><b>Por que errei:</b> ${esc(x.why)||'<span class="mut">não anotado</span>'}</p>${x.kind?`<p><b>Tipo de erro:</b> ${ERROR_KINDS[x.kind]}</p>`:''}${x.todo?.length?`<p class="pre"><b>Fazer:</b> ${esc(x.todo.join('\n'))}</p>`:''}${x.avoid?.length?`<p class="pre"><b>Não fazer:</b> ${esc(x.avoid.join('\n'))}</p>`:''}${x.trigger?`<p class="pre"><b>Gatilho de prova:</b> ${esc(x.trigger)}</p>`:''}</details>
         <div class="row" style="margin-top:10px">${isDue(x)?`<button data-act="errRight" data-id="${x.id}">${ic('check')} Acertei</button><button data-act="errWrong" data-id="${x.id}">${ic('x')} Errei de novo</button>`:''}
+         <button data-act="explainErr" data-id="${x.id}">${ic('sparkles')} Explicar este erro</button>
         <button class="icon" data-act="editErr" data-id="${x.id}" aria-label="Editar erro">${ic('pencil')}</button><button class="icon" data-act="delErr" data-id="${x.id}" aria-label="Excluir erro">${ic('trash-2')}</button></div></div>`;
     };
     const group=(title,l,empty='')=>l.length||empty?`<h3>${title} (${l.length})</h3>${l.map(card).join('')||`<p class="mut">${empty}</p>`}`:'';
-    return `<div class="row between card"><h2>Caderno de erros</h2><div class="row"><select data-chg="errorFilter" aria-label="Filtrar por matéria" style="width:auto"><option value="">Todas as matérias</option>${subjectOpts().map(([v,n])=>`<option value="${v}" ${v===errorFilter?'selected':''}>${esc(n)}</option>`).join('')}</select><button class="primary" data-act="addErr">${ic('plus')} Novo erro</button></div></div>
+    return `<div class="row between card"><h2>Caderno de erros</h2><div class="row"><select data-chg="errorFilter" aria-label="Filtrar por matéria" style="width:auto"><option value="">Todas as matérias</option>${subjectOpts().map(([v,n])=>`<option value="${v}" ${v===errorFilter?'selected':''}>${esc(n)}</option>`).join('')}</select><button data-act="printErr">${ic('image-up')} Analisar print</button><button class="primary" data-act="addErr">${ic('plus')} Novo erro</button></div></div>
     <p class="mut">Cada erro volta em 1 dia. Acertando, volta 7 e depois 30 dias após o acerto. Errando de novo, o ciclo recomeça.</p>
     ${db.errors.length?group('Revisar hoje',due,'Nada pendente hoje.')+group('Agendados',open)+group('Dominados',solved):'<p class="mut">Nenhum erro anotado ainda. Anote a próxima questão que você errar.</p>'}`;
   },
@@ -915,6 +928,7 @@ const VIEWS={
       <div class="card kpi"><b>${qs.reduce((a,q)=>a+q.total,0)}</b><span class="mut">questões · ${qs.reduce((a,q)=>a+q.right,0)} acertos</span></div></div>
     <div class="grid"><div class="card"><h3>Horas x meta</h3><div class="chart"><canvas id="c1"></canvas></div></div>
       <div class="card"><h3>Acertos e erros na semana</h3><div class="chart"><canvas id="c2"></canvas></div></div></div>
+    ${db.errors.length?`<div class="card" style="margin-top:12px"><h3>Erros por tipo (caderno inteiro)</h3>${Object.entries({...ERROR_KINDS,'':'Sem tipo (anotados à mão)'}).map(([k,name])=>[name,db.errors.filter(e=>(e.kind||'')===k).length]).filter(([,n])=>n).sort((a,b)=>b[1]-a[1]).map(([name,n])=>`<p>${name}: ${n}</p>${bar(pct(n,db.errors.length))}`).join('')}</div>`:''}
     <div class="card" style="margin-top:12px"><h3>Por matéria</h3>${db.subjects.map(s=>{
       const m=all.filter(x=>x.subject===s.id).reduce((a,x)=>a+x.min,0), q=qs.filter(x=>x.subject===s.id), t=q.reduce((a,x)=>a+x.total,0), r=q.reduce((a,x)=>a+x.right,0);
       return `<p><span class="dot" style="--c:${s.color}"></span> ${esc(s.name)}: ${hrs(m)} de ${s.goal}h · ${t} questões, ${r} acertos, ${t-r} erros</p>${bar(pct(m,s.goal*60))}`}).join('')}
@@ -1362,5 +1376,6 @@ document.addEventListener('change',e=>{
 </script>
 <script src="/app-caderno.js"></script>
 <script src="/app-promete.js"></script>
+<script src="/app-erros.js"></script>
 </body>
 </html>

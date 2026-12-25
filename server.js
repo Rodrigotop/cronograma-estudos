@@ -65,7 +65,7 @@ app.get('/', (req, res) => {
 });
 
 // Somente estes arquivos são públicos (não há express.static: a pasta do projeto não fica exposta).
-for (const file of ['app-caderno.js', 'app-promete.js']) {
+for (const file of ['app-caderno.js', 'app-promete.js', 'app-erros.js']) {
   app.get('/' + file, (req, res) => res.sendFile(path.join(__dirname, file)));
 }
 
