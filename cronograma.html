@@ -80,6 +80,8 @@ dialog label{margin-bottom:8px}
 .topic .name{background:none;border:0;padding:2px 0;text-align:left;justify-content:flex-start;cursor:grab;overflow-wrap:anywhere}
 .topic .name:hover{color:var(--ac)}
 .q input{width:84px;padding:4px}
+.acts{gap:4px;margin-top:6px}.acts .icon{padding:3px 6px}
+.picks label{display:flex;gap:8px;align-items:center;margin:4px 0}
 .focus{border-color:var(--ac)}
 .line{flex-wrap:nowrap;margin:6px 0}.line>span{flex:1;min-width:0;overflow-wrap:anywhere}
 @media(max-width:760px){
@@ -168,7 +170,7 @@ function clean(d){
     updatedAt:typeof d.updatedAt==='string'&&!isNaN(Date.parse(d.updatedAt))?d.updatedAt:'',
     subjects:d.subjects.map(s=>({id:id(s.id),name:text(s.name),color:/^#[0-9a-f]{6}$/i.test(s.color)?s.color:'#818cf8',goal:num(s.goal),priority:PRIOS.includes(s.priority)?s.priority:'Média',
       topics:arr(s.topics).map(t=>({id:id(t.id),name:text(t.name),status:STATUS.includes(t.status)?t.status:OLD_STATUS[t.status]||STATUS[0],checks:CHECKS.map((_,i)=>!!t.checks?.[i]),theoryDate:date(t.theoryDate)}))})),
-    weeks:Object.fromEntries(Object.entries(d.weeks).filter(([k])=>date(k)).map(([k,l])=>[k,arr(l).map(b=>({id:id(b.id),day:Math.min(6,Math.floor(num(b.day))),shift:Math.min(2,Math.floor(num(b.shift))),time:text(b.time),subject:id(b.subject),title:text(b.title),min:num(b.min,60),done:!!b.done,tracked:num(b.tracked),topic:b.topic?id(b.topic):'',rev:REVIEW_DAYS.includes(+b.rev)?+b.rev:0,from:b.from?id(b.from):'',set:!!b.set}))])),
+    weeks:Object.fromEntries(Object.entries(d.weeks).filter(([k])=>date(k)).map(([k,l])=>[k,arr(l).map(b=>({id:id(b.id),day:Math.min(6,Math.floor(num(b.day))),shift:Math.min(2,Math.floor(num(b.shift))),time:text(b.time),subject:id(b.subject),title:text(b.title),min:num(b.min,60),done:!!b.done,tracked:num(b.tracked),topic:b.topic?id(b.topic):'',rev:REVIEW_DAYS.includes(+b.rev)?+b.rev:0,from:b.from?id(b.from):'',set:!!b.set,origin:b.origin==='auto'?'auto':'manual'}))])),
     logs:arr(d.logs).filter(l=>date(l.date)).map(l=>({date:l.date,subject:id(l.subject),topic:l.topic?id(l.topic):'',min:num(l.min)})),
     questions:arr(d.questions).filter(q=>date(q.date)).map(q=>({id:id(q.id),date:q.date,subject:id(q.subject),topic:q.topic?id(q.topic):'',total:num(q.total),right:Math.min(num(q.right),num(q.total))})),
     notes:arr(d.notes).map(n=>({id:id(n.id),subject:id(n.subject),date:date(n.date),text:text(n.text)})),
@@ -242,7 +244,7 @@ function topicOf(b){
   return t?[s,t]:null;
 }
 function addBlock(date,data){
-  const b={id:uid(),day:weekdayOf(date),shift:0,time:'',title:'',min:60,done:false,tracked:0,topic:'',rev:0,from:'',set:false,...data};
+  const b={id:uid(),day:weekdayOf(date),shift:0,time:'',title:'',min:60,done:false,tracked:0,topic:'',rev:0,from:'',set:false,origin:'manual',...data};
   blocks(monday(date)).push(b);
   return b;
 }
@@ -265,7 +267,7 @@ function complete(w,b,checked){
   if(has||t.checks.slice(2).some(Boolean)) return;
   const date=add(w,b.day);
   b.set=true;t.theoryDate=date;
-  for(const n of REVIEW_DAYS) addBlock(add(date,n),{subject:s.id,topic:t.id,title:`Revisão ${n}d: ${t.name}`,shift:b.shift,min:20,rev:n,from:b.id});
+  for(const n of REVIEW_DAYS) addBlock(add(date,n),{subject:s.id,topic:t.id,title:`Revisão ${n}d: ${t.name}`,shift:b.shift,min:20,rev:n,from:b.id,origin:'auto'});
   toast('Revisões agendadas para 1, 7 e 30 dias depois.');
 }
 const progress=s=>pct(s.topics.reduce((n,t)=>n+STATUS.indexOf(t.status),0),s.topics.length*(STATUS.length-1));
@@ -282,6 +284,103 @@ function sendToWeek(topicId){
     select('Dia','date',dates.map(d=>[d,`${DAYS[weekdayOf(d)]} ${br(d)}${d===today()?' (hoje)':''}`]),today())+
     select('Turno','shift',SHIFTS.map((d,i)=>[i,d]),0)+field('Duração (minutos)','min',60,'type="number" min="5" max="720" required'),
     [['Adicionar',f=>{scheduleTopic(topicId,f.date,+f.shift,+f.min)}]]);
+}
+
+/* ========== Assunto automático ========== */
+const RECENT_DAYS=14;
+/* Assuntos que já têm sessão na semana da data (ignorando a própria sessão). */
+const inWeekTopics=(date,except)=>new Set((db.weeks[monday(date)]||[]).filter(b=>b!==except).map(b=>topicOf(b)?.[1].id).filter(Boolean));
+/* Última data anterior em que cada assunto apareceu no cronograma. */
+function lastUses(date){
+  const out=new Map();
+  for(const[w,l]of Object.entries(db.weeks)) for(const b of l){
+    const t=topicOf(b)?.[1], d=add(w,b.day);
+    if(t&&d<date&&d>(out.get(t.id)||'')) out.set(t.id,d);
+  }
+  return out;
+}
+const needsStudy=t=>t.status!==STATUS[3]||dueReviews().some(r=>r.t===t);
+/* Escolhe um assunto sem repetir na semana. Retorna null se não sobrar nenhum. */
+function pickTopic(s,date,except){
+  const used=inWeekTopics(date,except), current=except?topicOf(except)?.[1]:null;
+  let pool=s.topics.filter(t=>!used.has(t.id)&&t!==current);
+  if(!pool.length) return null;
+  const preferred=pool.filter(needsStudy);
+  if(preferred.length) pool=preferred;
+  const last=lastUses(date), limit=add(date,-RECENT_DAYS);
+  const fresh=pool.filter(t=>!((last.get(t.id)||'')>=limit));
+  if(fresh.length) pool=fresh;
+  else if(pool.length>1){
+    const newest=pool.reduce((a,t)=>last.get(t.id)>last.get(a.id)?t:a);
+    pool=pool.filter(t=>t!==newest);
+  }
+  return pool[Math.floor(Math.random()*pool.length)];
+}
+const freestShift=(date)=>{
+  const load=SHIFTS.map((_,i)=>(db.weeks[monday(date)]||[]).filter(b=>b.day===weekdayOf(date)&&b.shift===i).reduce((n,b)=>n+b.min,0));
+  return load.indexOf(Math.min(...load));
+};
+function autoSessions(subjectIds,date,shift,min){
+  let created=0; const skipped=[];
+  for(const id of subjectIds){
+    const s=subj(id), t=pickTopic(s,date);
+    if(!t){skipped.push(`${s.name} (${s.topics.length?'todos os assuntos já estão na semana':'sem assuntos cadastrados'})`);continue}
+    addBlock(date,{subject:id,topic:t.id,title:t.name,shift:shift<0?freestShift(date):shift,min,origin:'auto'});
+    created++;
+  }
+  toast(`${created} sessão(ões) criada(s).`+(skipped.length?' Sem sessão para: '+skipped.join(', ')+'.':''));
+}
+
+/* ---------- Ações rápidas das sessões automáticas ---------- */
+const locked=b=>(b.done||b.tracked)?(toast('Sessão já iniciada ou concluída: desmarque ou zere o tempo antes de trocar.'),true):false;
+function setTopic(b,t){b.topic=t?.id||'';b.title=t?.name||''}
+function swapTopic(id){
+  const[w,b]=findBlock(id), s=subj(b.subject); if(!s||locked(b)) return;
+  if(!s.topics.length) return toast('Essa matéria não tem assuntos cadastrados.');
+  const date=add(w,b.day), used=inWeekTopics(date,b), current=topicOf(b)?.[1];
+  modal('Trocar assunto',`<p class="mut">${esc(s.name)}. Escolher um assunto marcado "já na semana" repete de propósito.</p>`+
+    select('Assunto','topic',s.topics.map(t=>[t.id,t.name+(used.has(t.id)?' (já na semana)':'')]),current?.id),
+    [['Usar este',f=>{setTopic(b,s.topics.find(t=>t.id===f.topic))}],
+     ['Sortear novamente',()=>{const t=pickTopic(s,date,b);if(!t){toast('Não há outro assunto livre nesta semana.');return false}setTopic(b,t)}]]);
+}
+function swapSubject(id){
+  const[w,b]=findBlock(id); if(locked(b)) return;
+  modal('Editar matéria da sessão',select('Matéria','subject',subjectOpts(),b.subject)+'<p class="mut">Ao trocar, um assunto da nova matéria é sorteado.</p>',
+    [['Salvar',f=>{
+      if(f.subject===b.subject) return;
+      const t=pickTopic(subj(f.subject),add(w,b.day),b);
+      if(!t){toast('Essa matéria não tem assunto livre nesta semana.');return false}
+      b.subject=f.subject;setTopic(b,t);
+    }],
+    ['Editar cadastro da matéria',()=>{const s=subj(b.subject);setTimeout(()=>editSubject(s))}]]);
+}
+/* Sobe ou desce no dia; na borda do turno, passa para o turno vizinho. */
+function moveBlock(id,dir){
+  const[w,b]=findBlock(id), list=db.weeks[w];
+  const same=list.filter(x=>x.day===b.day&&x.shift===b.shift).sort((a,c)=>a.time.localeCompare(c.time));
+  const other=same[same.indexOf(b)+dir];
+  if(other){
+    [b.time,other.time]=[other.time,b.time];
+    const i=list.indexOf(b), j=list.indexOf(other);
+    [list[i],list[j]]=[list[j],list[i]];
+  }else{
+    const shift=b.shift+dir;
+    if(shift<0||shift>=SHIFTS.length) return;
+    list.splice(list.indexOf(b),1);
+    b.shift=shift;b.time='';
+    dir<0?list.push(b):list.unshift(b);
+  }
+  commit();
+}
+function removeBlock(id){
+  const[w,b]=findBlock(id), drop=()=>{db.weeks[w]=db.weeks[w].filter(x=>x!==b)};
+  if(b.done||b.tracked) return modal('Remover sessão','<p>O tempo registrado nesta sessão também será removido.</p>',[['Remover',drop]]);
+  drop();commit();
+}
+function quickActions(b){
+  if(b.origin!=='auto') return '';
+  const btn=(act,icon,label)=>`<button class="icon" data-act="${act}" data-id="${b.id}" title="${label}" aria-label="${label}">${ic(icon)}</button>`;
+  return `<div class="row acts"><span class="mut">Auto</span>${revOf(b)?'':btn('swapt','shuffle','Trocar assunto')+btn('swaps','book-open','Editar matéria')}${btn('up','arrow-up','Mover para cima')}${btn('down','arrow-down','Mover para baixo')}${btn('removeb','trash-2','Remover')}</div>`;
 }
 
 /* ========== Janelas ========== */
@@ -306,16 +405,32 @@ function editBlock(b,day=0,w=week){
   const linked=b?topicOf(b)?.[1].id:'';
   const topicOpts=id=>'<option value="">Sem vínculo (texto livre)</option>'+(subj(id)?.topics||[]).map(t=>`<option value="${t.id}" ${t.id===linked?'selected':''}>${esc(t.name)}</option>`).join('');
   const acts=[['Salvar',f=>{
+    if(f.auto){
+      const picks=[...document.querySelectorAll('#dlg [name=pick]:checked')].map(x=>x.value);
+      if(!picks.length){toast('Marque pelo menos uma matéria.');return false}
+      return autoSessions(picks,add(w,+f.day),+f.shift,+f.min);
+    }
     const t=subj(f.subject)?.topics.find(t=>t.id===f.topic);
+    if(+f.shift<0) f.shift=freestShift(add(w,+f.day));
     const data={day:+f.day,shift:+f.shift,time:f.time,subject:f.subject,topic:f.topic,title:f.title.trim()||t?.name||'',min:+f.min};
-    if(b) Object.assign(b,data); else blocks(w).push({id:uid(),done:false,tracked:0,rev:0,from:'',set:false,...data});
+    if(b) Object.assign(b,data); else blocks(w).push({id:uid(),done:false,tracked:0,rev:0,from:'',set:false,origin:'manual',...data});
   }]];
   if(b) acts.push(['Excluir',()=>{db.weeks[w]=db.weeks[w].filter(x=>x!==b)}]);
-  modal(b?'Editar sessão':'Nova sessão',select('Matéria','subject',subjectOpts(),v.subject)+`<label>Assunto<select name="topic">${topicOpts(v.subject)}</select></label>`+field('Tarefa (opcional se escolher o assunto)','title',v.title)+
-    select('Dia','day',DAYS.map((d,i)=>[i,d]),v.day)+select('Turno','shift',SHIFTS.map((d,i)=>[i,d]),v.shift)+
-    field('Horário (opcional)','time',v.time,'type="time"')+field('Duração (minutos)','min',v.min,'type="number" min="5" max="720" required'),acts);
+  const manual=select('Matéria','subject',subjectOpts(),v.subject)+`<label>Assunto<select name="topic">${topicOpts(v.subject)}</select></label>`+field('Tarefa (opcional se escolher o assunto)','title',v.title);
+  const when=select('Dia','day',DAYS.map((d,i)=>[i,d]),v.day)+select('Turno','shift',[...(b?[]:[[-1,'Distribuir automaticamente']]),...SHIFTS.map((d,i)=>[i,d])],b?v.shift:-1)+
+    `<div id="timeField">${field('Horário (opcional)','time',v.time,'type="time"')}</div>`+field('Duração por sessão (minutos)','min',v.min,'type="number" min="5" max="720" required');
+  const auto=b?'':`<label class="row"><input type="checkbox" name="auto" checked> Assunto automático</label>
+    <div id="autoFields" class="picks"><p class="mut">Marque uma ou mais matérias. O assunto de cada uma é sorteado.</p>${db.subjects.map(s=>`<label><input type="checkbox" name="pick" value="${s.id}"> <span class="dot" style="--c:${s.color}"></span> ${esc(s.name)}</label>`).join('')}</div>`;
+  modal(b?'Editar sessão':'Nova sessão',auto+`<div id="manualFields">${manual}</div>`+when,acts);
   const form=$('#dlg form');
   form.elements.subject.onchange=e=>{form.elements.topic.innerHTML=topicOpts(e.target.value)};
+  if(!b){
+    const sync=()=>{
+      const on=form.elements.auto.checked;
+      $('#autoFields').hidden=!on;$('#manualFields').hidden=on;$('#timeField').hidden=on;
+    };
+    form.elements.auto.onchange=sync;sync();
+  }
 }
 /* Um único lugar para editar a matéria e todos os seus assuntos. */
 const topicRow=(id,name)=>`<div class="row line" data-row-topic="${id}"><input value="${esc(name)}" maxlength="150" aria-label="Nome do assunto" placeholder="Nome do assunto"><button type="button" class="icon" data-act="dropRow" aria-label="Remover assunto">${ic('x')}</button></div>`;
@@ -385,7 +500,7 @@ const VIEWS={
           return `<div class="block ${b.done?'done':''}" draggable="true" data-block="${b.id}" style="--c:${s.color}">
             <div class="row between" style="flex-wrap:nowrap"><input type="checkbox" data-chg="done" data-id="${b.id}" ${b.done?'checked':''} aria-label="Concluir ${esc(s.name)}">
             <b class="t" style="flex:1;min-width:0">${esc(s.name)}</b><button class="icon" data-act="editb" data-id="${b.id}" aria-label="Editar ou mover">${ic('pencil')}</button></div>
-            <div class="t">${esc(b.title)}</div><div class="row between"><span class="mut">${esc(b.time)} ${b.min} min</span><button class="icon" data-act="study" data-id="${b.id}" aria-label="Cronometrar esta sessão">${ic('play')}</button><button class="icon" data-act="note" data-id="${b.subject}" aria-label="Abrir caderno de ${esc(s.name)}">${ic('notebook-pen')} <span class="mut">Caderno</span></button></div></div>`}).join('')}</div>`).join('')}
+            <div class="t">${esc(b.title)}</div><div class="row between"><span class="mut">${esc(b.time)} ${b.min} min</span><button class="icon" data-act="study" data-id="${b.id}" aria-label="Cronometrar esta sessão">${ic('play')}</button><button class="icon" data-act="note" data-id="${b.subject}" aria-label="Abrir caderno de ${esc(s.name)}">${ic('notebook-pen')} <span class="mut">Caderno</span></button></div>${quickActions(b)}</div>`}).join('')}</div>`).join('')}
       </section>`}).join('')}</div>
     <div class="grid">
       <div class="card"><h3>Metas da semana</h3>${goals.map(g=>`<div class="row" style="flex-wrap:nowrap;margin:4px 0"><input type="checkbox" data-chg="goal" data-id="${g.id}" ${g.done?'checked':''}><span style="flex:1">${esc(g.text)}</span><button class="icon" data-act="delg" data-id="${g.id}" aria-label="Excluir meta">${ic('x')}</button></div>`).join('')}
@@ -766,6 +881,7 @@ const ACTIONS={
   now:()=>{week=monday(today());render()},
   addb:d=>editBlock(null,+d), editb:id=>{const[w,b]=findBlock(id);editBlock(b,b.day,w)},
   study:id=>startStudy(id), send:id=>sendToWeek(id),
+  swapt:id=>swapTopic(id), swaps:id=>swapSubject(id), up:id=>moveBlock(id,-1), down:id=>moveBlock(id,1), removeb:id=>removeBlock(id),
   addRow:()=>{$('#topicRows').insertAdjacentHTML('beforeend',topicRow(uid(),''));icons();$('#topicRows').lastElementChild.querySelector('input').focus()},
   dropRow:(_,el)=>el.closest('[data-row-topic]').remove(),
   addqt:id=>{

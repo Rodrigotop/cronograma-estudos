@@ -278,7 +278,7 @@ const promete=(()=>{
     }
     for(const s of sessions){
       const topic=subj(ids.get(s.subject))?.topics.find(t=>same(t.name,s.topic));
-      const b=addBlock(s.date,{shift:s.shift,subject:ids.get(s.subject),topic:topic?.id||'',title:s.title,min:s.minutes});
+      const b=addBlock(s.date,{shift:s.shift,subject:ids.get(s.subject),topic:topic?.id||'',title:s.title,min:s.minutes,origin:'auto'});
       b.rev=revOf(b);
     }
     week=monday(plan.startDate);plan=null;form=defaults();tab='semana';

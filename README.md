@@ -36,6 +36,10 @@ As de banco que você já usa (`DB_*` ou `MYSQL*`); `PORT` vem do Railway.
 | POST | `/api/promete/chat`, `/api/promete/plan` | cookie + CSRF + dono + limite |
 | GET | `/api/health` | pública |
 
+## Assunto automático
+Em **+** no dia, marque uma ou mais matérias. O sorteio não repete assunto na mesma semana, deixa os dominados por
+último e evita os usados nos últimos 14 dias. Desmarque **Assunto automático** para criar a sessão manualmente.
+
 ## Privacidade
 Mensagens, anexos e, se marcado, o cronograma vão para o Google Gemini. As anotações só vão quando você
 marca a autorização (vale para um envio). **No plano gratuito, o Google pode usar o conteúdo para melhorar
