@@ -170,7 +170,10 @@ function clean(d){
     updatedAt:typeof d.updatedAt==='string'&&!isNaN(Date.parse(d.updatedAt))?d.updatedAt:'',
     subjects:d.subjects.map(s=>({id:id(s.id),name:text(s.name),color:/^#[0-9a-f]{6}$/i.test(s.color)?s.color:'#818cf8',goal:num(s.goal),priority:PRIOS.includes(s.priority)?s.priority:'Média',
       topics:arr(s.topics).map(t=>({id:id(t.id),name:text(t.name),status:STATUS.includes(t.status)?t.status:OLD_STATUS[t.status]||STATUS[0],checks:CHECKS.map((_,i)=>!!t.checks?.[i]),theoryDate:date(t.theoryDate)}))})),
-    weeks:Object.fromEntries(Object.entries(d.weeks).filter(([k])=>date(k)).map(([k,l])=>[k,arr(l).map(b=>({id:id(b.id),day:Math.min(6,Math.floor(num(b.day))),shift:Math.min(2,Math.floor(num(b.shift))),time:text(b.time),subject:id(b.subject),title:text(b.title),min:num(b.min,60),done:!!b.done,tracked:num(b.tracked),topic:b.topic?id(b.topic):'',rev:REVIEW_DAYS.includes(+b.rev)?+b.rev:0,from:b.from?id(b.from):'',set:!!b.set,origin:b.origin==='auto'?'auto':'manual'}))])),
+    weeks:Object.fromEntries(Object.entries(d.weeks).filter(([k])=>date(k)).map(([k,l])=>[k,arr(l).map(b=>({id:id(b.id),day:Math.min(6,Math.floor(num(b.day))),shift:Math.min(2,Math.floor(num(b.shift))),time:text(b.time),subject:id(b.subject),title:text(b.title),min:num(b.min,60),done:!!b.done,tracked:num(b.tracked),topic:b.topic?id(b.topic):'',rev:REVIEW_DAYS.includes(+b.rev)?+b.rev:0,from:b.from?id(b.from):'',set:!!b.set,origin:b.origin==='auto'?'auto':'manual',tpl:b.tpl?id(b.tpl):'',lock:!!b.lock}))])),
+    grid:d.grid&&date(d.grid.start)?{start:monday(d.grid.start),
+      slots:arr(d.grid.slots).map(x=>({id:id(x.id),day:Math.min(6,Math.floor(num(x.day))),shift:Math.min(2,Math.floor(num(x.shift))),time:text(x.time),subject:id(x.subject),min:num(x.min,60)})),
+      skip:arr(d.grid.skip).map(k=>text(k).replace(/[^\w:|-]/g,''))}:null,
     logs:arr(d.logs).filter(l=>date(l.date)).map(l=>({date:l.date,subject:id(l.subject),topic:l.topic?id(l.topic):'',min:num(l.min)})),
     questions:arr(d.questions).filter(q=>date(q.date)).map(q=>({id:id(q.id),date:q.date,subject:id(q.subject),topic:q.topic?id(q.topic):'',total:num(q.total),right:Math.min(num(q.right),num(q.total))})),
     notes:arr(d.notes).map(n=>({id:id(n.id),subject:id(n.subject),date:date(n.date),text:text(n.text)})),
@@ -200,7 +203,7 @@ function save(){
   if(now!==lastSig){lastSig=now;db.updatedAt=new Date().toISOString();scheduleSync()}
   writeCache();
 }
-function commit(){ if(!user) return; save(); render(); }
+function commit(){ if(!user) return; project(); save(); render(); }
 
 /* ========== Cálculos ========== */
 let tab='semana', week=monday(today()), noteFilter='', charts=[];
@@ -244,7 +247,7 @@ function topicOf(b){
   return t?[s,t]:null;
 }
 function addBlock(date,data){
-  const b={id:uid(),day:weekdayOf(date),shift:0,time:'',title:'',min:60,done:false,tracked:0,topic:'',rev:0,from:'',set:false,origin:'manual',...data};
+  const b={id:uid(),day:weekdayOf(date),shift:0,time:'',title:'',min:60,done:false,tracked:0,topic:'',rev:0,from:'',set:false,origin:'manual',tpl:'',lock:false,...data};
   blocks(monday(date)).push(b);
   return b;
 }
@@ -274,7 +277,7 @@ const progress=s=>pct(s.topics.reduce((n,t)=>n+STATUS.indexOf(t.status),0),s.top
 function scheduleTopic(topicId,date,shift=0,min=60){
   const found=findTopic(topicId); if(!found) return;
   const[s,t]=found;
-  addBlock(date,{subject:s.id,topic:t.id,title:t.name,shift,min});
+  addBlock(date,{subject:s.id,topic:t.id,title:t.name,shift,min,lock:true});
   toast(`"${t.name}" enviado para ${DAYS[weekdayOf(date)]}, ${br(date)}.`);
 }
 function sendToWeek(topicId){
@@ -340,8 +343,8 @@ function swapTopic(id){
   const date=add(w,b.day), used=inWeekTopics(date,b), current=topicOf(b)?.[1];
   modal('Trocar assunto',`<p class="mut">${esc(s.name)}. Escolher um assunto marcado "já na semana" repete de propósito.</p>`+
     select('Assunto','topic',s.topics.map(t=>[t.id,t.name+(used.has(t.id)?' (já na semana)':'')]),current?.id),
-    [['Usar este',f=>{setTopic(b,s.topics.find(t=>t.id===f.topic))}],
-     ['Sortear novamente',()=>{const t=pickTopic(s,date,b);if(!t){toast('Não há outro assunto livre nesta semana.');return false}setTopic(b,t)}]]);
+    [['Usar este',f=>{setTopic(b,s.topics.find(t=>t.id===f.topic));b.lock=true}],
+     ['Sortear novamente',()=>{const t=pickTopic(s,date,b);if(!t){toast('Não há outro assunto livre nesta semana.');return false}setTopic(b,t);b.lock=true}]]);
 }
 function swapSubject(id){
   const[w,b]=findBlock(id); if(locked(b)) return;
@@ -350,7 +353,7 @@ function swapSubject(id){
       if(f.subject===b.subject) return;
       const t=pickTopic(subj(f.subject),add(w,b.day),b);
       if(!t){toast('Essa matéria não tem assunto livre nesta semana.');return false}
-      b.subject=f.subject;setTopic(b,t);
+      b.subject=f.subject;setTopic(b,t);b.lock=true;
     }],
     ['Editar cadastro da matéria',()=>{const s=subj(b.subject);setTimeout(()=>editSubject(s))}]]);
 }
@@ -360,6 +363,7 @@ function moveBlock(id,dir){
   const same=list.filter(x=>x.day===b.day&&x.shift===b.shift).sort((a,c)=>a.time.localeCompare(c.time));
   const other=same[same.indexOf(b)+dir];
   if(other){
+    b.lock=other.lock=true;
     [b.time,other.time]=[other.time,b.time];
     const i=list.indexOf(b), j=list.indexOf(other);
     [list[i],list[j]]=[list[j],list[i]];
@@ -367,20 +371,136 @@ function moveBlock(id,dir){
     const shift=b.shift+dir;
     if(shift<0||shift>=SHIFTS.length) return;
     list.splice(list.indexOf(b),1);
-    b.shift=shift;b.time='';
+    b.shift=shift;b.time='';b.lock=true;
     dir<0?list.push(b):list.unshift(b);
   }
   commit();
 }
 function removeBlock(id){
-  const[w,b]=findBlock(id), drop=()=>{db.weeks[w]=db.weeks[w].filter(x=>x!==b)};
+  const[w,b]=findBlock(id), drop=()=>dropBlocks(w,x=>x===b);
   if(b.done||b.tracked) return modal('Remover sessão','<p>O tempo registrado nesta sessão também será removido.</p>',[['Remover',drop]]);
   drop();commit();
 }
 function quickActions(b){
-  if(b.origin!=='auto') return '';
+  if(b.origin!=='auto'&&!b.lock&&!b.tpl) return '';
   const btn=(act,icon,label)=>`<button class="icon" data-act="${act}" data-id="${b.id}" title="${label}" aria-label="${label}">${ic(icon)}</button>`;
-  return `<div class="row acts"><span class="mut">Auto</span>${revOf(b)?'':btn('swapt','shuffle','Trocar assunto')+btn('swaps','book-open','Editar matéria')}${btn('up','arrow-up','Mover para cima')}${btn('down','arrow-down','Mover para baixo')}${btn('removeb','trash-2','Remover')}</div>`;
+  const tag=b.lock?`<button class="icon" data-act="unlock" data-id="${b.id}" title="Editada por você: não é sobrescrita. Clique para destravar.">${ic('lock')} <span class="mut">Manual</span></button>`
+    :`<span class="mut" title="Gerada automaticamente">${b.origin==='auto'?'Auto':'Grade'}</span>`;
+  return `<div class="row acts">${tag}${revOf(b)?'':btn('swapt','shuffle','Trocar assunto')+btn('swaps','book-open','Editar matéria')}${btn('up','arrow-up','Mover para cima')}${btn('down','arrow-down','Mover para baixo')}${btn('removeb','trash-2','Remover')}</div>`;
+}
+
+/* ========== Grade fixa (Semana 1) ========== */
+/* A Semana 1 guarda dia, turno, matéria e duração. As semanas seguintes repetem essa grade até a véspera
+   da prova e só os assuntos mudam. Sessões travadas, concluídas, com tempo ou passadas não são tocadas. */
+const MAX_WEEKS=104;
+const isFree=(w,b)=>!b.lock&&!b.done&&!b.tracked&&add(w,b.day)>=today();
+const gridWeek=w=>!!db.grid&&w>db.grid.start&&!!db.exam.date&&w<db.exam.date;
+const weekNumber=w=>db.grid&&w>=db.grid.start?Math.round((parse(w)-parse(db.grid.start))/6048e5)+1:0;
+const slotOf=b=>({id:b.tpl||b.id,day:b.day,shift:b.shift,time:b.time,subject:b.subject,min:b.min});
+const moldOf=w=>(db.weeks[w]||[]).filter(b=>!revOf(b)&&subj(b.subject)).map(slotOf);
+const moldSig=l=>l.filter(x=>subj(x.subject)).map(x=>[x.day,x.shift,x.time,x.subject,x.min].join()).sort().join(';');
+const moldChanged=()=>!!db.grid&&moldSig(db.grid.slots)!==moldSig(moldOf(db.grid.start));
+const skipKey=(w,b)=>w+'|'+b.tpl;
+/* Toda remoção passa por aqui: a vaga removida não é recriada na próxima projeção. */
+function dropBlocks(w,test){
+  db.weeks[w]=(db.weeks[w]||[]).filter(b=>{
+    if(!test(b)) return true;
+    if(db.grid&&w>db.grid.start&&b.tpl) db.grid.skip.push(skipKey(w,b));
+    return false;
+  });
+}
+function setGrid(start){
+  const list=(db.weeks[start]||[]).filter(b=>!revOf(b)&&subj(b.subject));
+  list.forEach(b=>{b.tpl=b.tpl||b.id});
+  db.grid={start,slots:list.map(slotOf),skip:db.grid?.start===start?db.grid.skip:[]};
+  project(true);
+}
+function accuracy(topicId){
+  let total=0, right=0;
+  for(const q of db.questions) if(q.topic===topicId){total+=q.total;right+=q.right}
+  return total?right/total:null;
+}
+/* 0 Não visto, 1 Revisar ou menos de 70% de acerto, 2 Em estudo, 3 Dominado */
+function tier(t){
+  if(t.status===STATUS[3]) return 3;
+  if(t.status===STATUS[0]) return 0;
+  const a=accuracy(t.id);
+  return t.status===STATUS[2]||(a!==null&&a<.7)?1:2;
+}
+/* Preenche os assuntos semana a semana. Cada matéria gira em rodadas: um assunto só volta depois que os
+   outros não dominados passaram, e o da semana anterior só se repete quando não há outra opção. */
+function assignTopics(free){
+  const state=new Map(), last=new Map();
+  const of=id=>state.get(id)||state.set(id,{round:new Set(),prev:new Set(),now:new Set()}).get(id);
+  const use=(s,t,w)=>{
+    const st=of(s.id);
+    st.now.add(t.id);st.round.add(t.id);last.set(t.id,w);
+    if(s.topics.every(x=>tier(x)===3||st.round.has(x.id))) st.round.clear();
+  };
+  let previous='';
+  for(const w of Object.keys(db.weeks).sort()){
+    const adjacent=previous&&add(previous,7)===w;
+    for(const st of state.values()){st.prev=adjacent?st.now:new Set();st.now=new Set()}
+    previous=w;
+    const list=db.weeks[w].filter(b=>!revOf(b));
+    for(const b of list) if(!free.has(b)){const f=topicOf(b); if(f) use(f[0],f[1],w)}
+    for(const b of list.filter(b=>free.has(b)).sort((a,c)=>a.day-c.day||a.shift-c.shift||a.time.localeCompare(c.time))){
+      const s=subj(b.subject), st=of(s.id);
+      let pool=s.topics.filter(t=>!st.now.has(t.id)&&!st.prev.has(t.id));
+      if(!pool.length) pool=s.topics.filter(t=>!st.now.has(t.id));
+      if(!pool.length) pool=s.topics;
+      const key=t=>[tier(t)===3?1:0,st.round.has(t.id)?1:0,tier(t),last.get(t.id)||'',accuracy(t.id)??1];
+      const better=(a,c)=>{const x=key(a),y=key(c),i=x.findIndex((v,i)=>v!==y[i]);return i>=0&&x[i]<y[i]};
+      const t=pool.reduce((best,t)=>!best||better(t,best)?t:best,null);
+      setTopic(b,t);
+      if(t) use(s,t,w);
+    }
+  }
+}
+/* Cria e ajusta as semanas até a prova. A semana atual só muda com rebuild (atualização da Semana 1);
+   as seguintes acompanham o domínio e o aproveitamento mais recentes. */
+function project(rebuild=false){
+  const g=db.grid, exam=db.exam.date;
+  if(!g||!exam||exam<=today()) return;
+  const current=monday(today()), slots=g.slots.filter(x=>subj(x.subject)), byId=new Map(slots.map(x=>[x.id,x]));
+  const free=new Set();
+  for(const[w,l]of Object.entries(db.weeks)) if(w>g.start)
+    db.weeks[w]=l.filter(b=>!(b.tpl&&!revOf(b)&&isFree(w,b)&&(add(w,b.day)>=exam||((rebuild||w>current)&&!byId.has(b.tpl)))));
+  for(let i=1;i<=MAX_WEEKS;i++){
+    const w=add(g.start,i*7);
+    if(w>=exam) break;
+    if(add(w,6)<today()) continue;
+    const list=blocks(w);
+    for(const slot of slots){
+      const date=add(w,slot.day);
+      let b=list.find(b=>b.tpl===slot.id);
+      if(b){
+        if(!isFree(w,b)||!(rebuild||w>current)) continue;
+        Object.assign(b,{day:slot.day,shift:slot.shift,time:slot.time,min:slot.min,subject:slot.subject});
+        if(add(w,b.day)<today()) continue;
+      }else{
+        if(date<today()||date>=exam||g.skip.includes(w+'|'+slot.id)) continue;
+        /* Aproveita uma sessão sua já marcada no mesmo dia e matéria, para não duplicar. */
+        const own=list.find(b=>!b.tpl&&!revOf(b)&&b.day===slot.day&&b.subject===slot.subject);
+        if(own){own.tpl=slot.id;own.lock=true;continue}
+        b=addBlock(date,{...slot,id:uid(),tpl:slot.id,origin:'auto'});
+      }
+      free.add(b);
+    }
+  }
+  assignTopics(free);
+}
+function gridCard(){
+  const g=db.grid, exam=db.exam.date, has=moldOf(week).length;
+  const head=extra=>`<div class="card"><div class="row between"><div><b>Grade fixa até a prova</b><div class="mut">${extra}</div></div><div class="row">`;
+  if(!exam||exam<=today()) return head('Defina uma data de prova futura para repetir a sua Semana 1 até lá.')+`<button data-act="exam">${ic('flag')} Data da prova</button></div></div></div>`;
+  if(!g) return head('Monte as matérias de cada dia em uma semana e use-a como Semana 1.')+`<button class="primary" data-act="gridSet" ${has?'':'disabled'}>${ic('repeat')} Usar esta semana como Semana 1</button></div></div></div>`;
+  const n=weekNumber(week);
+  return head(`${n&&week<exam?`Semana ${n} de ${weekNumber(monday(add(exam,-1)))}`:'Fora da grade'} · Semana 1 em ${br(g.start)} · prova em ${br(exam)}`)+
+    (week!==g.start?`<button data-act="gridGo">Ir para a Semana 1</button>`:'')+
+    (gridWeek(week)&&add(week,6)>=today()?`<button data-act="gridRestore">${ic('rotate-ccw')} Voltar esta semana à grade</button>`:'')+
+    `<button data-act="gridOff">Desligar</button></div></div>`+
+    (moldChanged()?`<p style="margin:8px 0">A Semana 1 mudou. Atualizar as próximas semanas? Sessões travadas ou concluídas ficam como estão.</p><button class="primary" data-act="gridApply">Atualizar semanas futuras</button>`:'')+`</div>`;
 }
 
 /* ========== Janelas ========== */
@@ -413,9 +533,9 @@ function editBlock(b,day=0,w=week){
     const t=subj(f.subject)?.topics.find(t=>t.id===f.topic);
     if(+f.shift<0) f.shift=freestShift(add(w,+f.day));
     const data={day:+f.day,shift:+f.shift,time:f.time,subject:f.subject,topic:f.topic,title:f.title.trim()||t?.name||'',min:+f.min};
-    if(b) Object.assign(b,data); else blocks(w).push({id:uid(),done:false,tracked:0,rev:0,from:'',set:false,origin:'manual',...data});
+    if(b) Object.assign(b,data,{lock:true}); else blocks(w).push({id:uid(),done:false,tracked:0,rev:0,from:'',set:false,origin:'manual',tpl:'',lock:true,...data});
   }]];
-  if(b) acts.push(['Excluir',()=>{db.weeks[w]=db.weeks[w].filter(x=>x!==b)}]);
+  if(b) acts.push(['Excluir',()=>dropBlocks(w,x=>x===b)]);
   const manual=select('Matéria','subject',subjectOpts(),v.subject)+`<label>Assunto<select name="topic">${topicOpts(v.subject)}</select></label>`+field('Tarefa (opcional se escolher o assunto)','title',v.title);
   const when=select('Dia','day',DAYS.map((d,i)=>[i,d]),v.day)+select('Turno','shift',[...(b?[]:[[-1,'Distribuir automaticamente']]),...SHIFTS.map((d,i)=>[i,d])],b?v.shift:-1)+
     `<div id="timeField">${field('Horário (opcional)','time',v.time,'type="time"')}</div>`+field('Duração por sessão (minutos)','min',v.min,'type="number" min="5" max="720" required');
@@ -488,8 +608,9 @@ const VIEWS={
       <h2>${br(week)} a ${br(add(week,6))}</h2>
       <button class="icon" data-act="next" aria-label="Próxima semana">${ic('chevron-right')}</button>
       <button data-act="now">Hoje</button></div>
-      <div class="row"><button data-act="dup">${ic('copy')} Duplicar semana anterior</button><button data-act="reset">${ic('rotate-ccw')} Resetar semana</button></div>
+      <div class="row">${gridWeek(week)?'':`<button data-act="dup">${ic('copy')} Duplicar semana anterior</button>`}<button data-act="reset">${ic('rotate-ccw')} Resetar semana</button></div>
       <div style="width:100%"><span class="mut">Semana: ${done}/${l.length} sessões (${pct(done,l.length)}%)</span>${bar(pct(done,l.length))}</div></div>
+    ${gridCard()}
     <div class="week">${DAYS.map((name,d)=>{
       const date=add(week,d), dl=l.filter(b=>b.day===d), dd=dl.filter(b=>b.done).length;
       return `<section class="day ${date===today()?'today':''}" data-day="${d}">
@@ -901,12 +1022,22 @@ const ACTIONS={
   dup:()=>{
     const prev=db.weeks[add(week,-7)]||[];
     if(!prev.length) return toast('A semana anterior está vazia.');
-    const copy=()=>prev.filter(b=>!revOf(b)).map(b=>({...b,id:uid(),done:false,tracked:0,from:'',set:false}));
+    const copy=()=>prev.filter(b=>!revOf(b)).map(b=>({...b,id:uid(),done:false,tracked:0,from:'',set:false,tpl:'',lock:false}));
     if(!blocks().length){db.weeks[week]=copy();return commit()}
     modal('Duplicar semana anterior','<p>Esta semana já tem sessões.</p>',[['Adicionar às atuais',()=>{blocks().push(...copy())}],['Substituir as atuais',()=>{db.weeks[week]=copy()}]]);
   },
   reset:()=>modal('Resetar semana','<p>Matérias e tópicos serão mantidos. Desmarcar ou apagar remove também o tempo somado nestas sessões.</p>',[
-    ['Só desmarcar',()=>{blocks().forEach(b=>{b.done=false;b.tracked=0})}],['Apagar as sessões',()=>{db.weeks[week]=[]}]]),
+    ['Só desmarcar',()=>{blocks().forEach(b=>{b.done=false;b.tracked=0})}],['Apagar as sessões',()=>dropBlocks(week,()=>true)]]),
+  gridSet:()=>modal('Usar como Semana 1',`<p>As matérias desta semana serão repetidas até a véspera da prova, com assuntos diferentes a cada semana. Sessões que você já criou nas próximas semanas continuam lá.</p>`,[['Confirmar',()=>{setGrid(week)}]]),
+  gridApply:()=>modal('Atualizar semanas futuras','<p>As sessões automáticas de hoje em diante passam a seguir a nova Semana 1. As travadas, concluídas ou com tempo não mudam.</p>',[['Atualizar',()=>{setGrid(db.grid.start)}]]),
+  gridGo:()=>{week=db.grid.start;render()},
+  gridRestore:()=>modal('Voltar à grade','<p>Destrava as sessões desta semana e recria as que você removeu. Edições manuais de hoje em diante serão substituídas.</p>',[['Voltar à grade',()=>{
+    db.grid.skip=db.grid.skip.filter(k=>!k.startsWith(week+'|'));
+    for(const b of blocks()) if(b.tpl&&add(week,b.day)>=today()) b.lock=false;
+    project(true);
+  }]]),
+  gridOff:()=>modal('Desligar a grade','<p>As sessões já criadas continuam no cronograma. Novas semanas deixam de ser geradas.</p>',[['Desligar',()=>{db.grid=null}]]),
+  unlock:id=>{findBlock(id)[1].lock=false;commit()},
   toggle:()=>{toggleTimer();commit()},
   stop:()=>{
     const p=db.pomo;
@@ -965,7 +1096,7 @@ document.addEventListener('drop',e=>{
   const z=dropZone(e); if(!z) return;
   e.preventDefault();
   if(draggedTopic) scheduleTopic(draggedTopic,z.dataset.date);
-  else { const b=findBlock(dragged)?.[1]; if(!b) return; b.day=+z.dataset.day; if(z.dataset.shift) b.shift=+z.dataset.shift; }
+  else { const b=findBlock(dragged)?.[1]; if(!b) return; b.day=+z.dataset.day; if(z.dataset.shift) b.shift=+z.dataset.shift; b.lock=true; }
   dragged=draggedTopic=null; commit();
 });
 

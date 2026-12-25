@@ -222,7 +222,7 @@ const promete=(()=>{
       <div class="row"><label>Começar em<input type="date" name="startDate" value="${f.startDate}" required></label><label>Semanas<input type="number" name="weeks" min="1" max="8" value="${f.weeks}" required></label><label>Máx. de matérias por dia<input type="number" name="max" min="1" max="5" value="${f.max}" required></label></div>
       <p>Minutos livres em cada turno (deixe vazio se não puder):</p>
       <div class="slots"><span></span>${SHIFTS.map(s=>`<b>${s}</b>`).join('')}${DAYS.map((d,i)=>`<span>${d}</span>`+SHIFTS.map((s,j)=>`<input type="number" min="20" max="600" name="s${i}-${j}" value="${f.slots[i+'-'+j]||''}" aria-label="${d} ${s}">`).join('')).join('')}</div>
-      <label class="row"><input type="checkbox" name="replace" ${f.replace?'checked':''}> Reorganizar: substituir as sessões ainda não iniciadas do período</label>
+      <label class="row"><input type="checkbox" name="replace" ${f.replace?'checked':''}> Reorganizar: substituir as sessões não iniciadas e não travadas do período</label>
       ${withNotes.length?`<p class="mut">Marque para autorizar o envio das anotações ao Google neste pedido:</p>${withNotes.map(s=>`<label class="row"><input type="checkbox" name="note" value="${esc(s.id)}"> Anotações de ${esc(s.name)}</label>`).join('')}`:''}
       <button class="primary" id="pGenerate" ${pending?'disabled':''}>${ic('sparkles')} ${pending?'Gerando…':'Gerar prévia'}</button></form>
       <div id="pPreview"></div>`;
@@ -266,7 +266,7 @@ const promete=(()=>{
     const sessions=plan.sessions.filter(s=>/^\d{4}-\d{2}-\d{2}$/.test(s.date)&&s.minutes>0);
     if(plan.replace){
       const end=add(monday(plan.startDate),plan.weeks*7-1);
-      for(const w in db.weeks) db.weeks[w]=db.weeks[w].filter(b=>{const d=add(w,b.day);return b.done||b.tracked||d<plan.startDate||d>end});
+      for(const w in db.weeks) dropBlocks(w,b=>{const d=add(w,b.day);return !(b.done||b.tracked||b.lock||d<plan.startDate||d>end)});
     }
     const ids=new Map();
     for(const p of plan.subjects){
@@ -302,7 +302,7 @@ const promete=(()=>{
     pCancel:()=>{plan=null;drawPreview();toast('Prévia descartada. O cronograma não mudou.')},
     pApprove:()=>{
       if(!plan.sessions.length) return toast('A prévia está vazia.');
-      modal('Salvar no cronograma',`<p>Adicionar ${plan.sessions.length} sessões?${plan.replace?' As sessões ainda não iniciadas do período serão substituídas.':''}</p>`,[['Confirmar',()=>{apply()}]]);
+      modal('Salvar no cronograma',`<p>Adicionar ${plan.sessions.length} sessões?${plan.replace?' As sessões não iniciadas e não travadas do período serão substituídas.':''}</p>`,[['Confirmar',()=>{apply()}]]);
     },
     noteAsk:id=>{if(pending||proposal){tab='promete';return render()}subject=id;mode='chat';current=null;messages=[];tab='promete';render();draw();$('#pText').value='Analise minhas anotações e faça um resumo, apontando o que preciso revisar.'}
   });
