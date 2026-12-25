@@ -82,6 +82,28 @@ dialog label{margin-bottom:10px}
 .daybar button{flex-direction:column;gap:0;padding:7px 2px;line-height:1.35}
 .daybar button.today{border-color:var(--ac);background:var(--soft)}
 .filters input{flex:1;min-width:180px;width:auto}.filters select{width:auto}
+:root{--ease:cubic-bezier(.22,1,.36,1)}
+html{scroll-behavior:smooth}
+.week{scroll-behavior:smooth;padding:8px 6px 14px}
+*{scrollbar-width:thin;scrollbar-color:#334155 transparent}
+@supports not (scrollbar-color:auto){::-webkit-scrollbar{width:9px;height:9px}::-webkit-scrollbar-thumb{background:#334155;border-radius:9px}}
+button,.nav,.block,.topic,.day,.card,input,select,textarea{transition:background-color .2s var(--ease),border-color .2s var(--ease),color .2s var(--ease),box-shadow .2s var(--ease),transform .2s var(--ease),filter .2s var(--ease),opacity .2s var(--ease)}
+button:not(:disabled):active,input[type=checkbox]:active{transform:scale(.96)}
+.block:hover{transform:translateY(-1px)}
+dialog[open]{animation:dialog-in .22s var(--ease)}
+dialog[open]::backdrop{animation:fade-in .22s var(--ease)}
+input.pop{animation:pop .3s var(--ease)}
+.day{scroll-margin:12px 0 90px}
+.day.picked{border-color:var(--ac2)}
+.daybar button.picked{border-color:var(--ac2);box-shadow:0 0 0 1px var(--ac2)}
+.day.float{animation:float .8s var(--ease)}
+.day.float .block{animation:rise .3s var(--ease) both;animation-delay:calc(var(--n,0) * 45ms)}
+@keyframes float{30%,60%{transform:translateY(-4px) scale(1.01);border-color:var(--ac2);box-shadow:0 0 0 1px var(--ac2),0 8px 22px rgba(139,92,246,.35)}}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}}
+@keyframes dialog-in{from{opacity:0;transform:translateY(8px) scale(.98)}}
+@keyframes fade-in{from{opacity:0}}
+@keyframes pop{45%{transform:scale(1.25)}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after,::backdrop{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 [hidden]{display:none!important}
 #gate{flex:1;display:flex;align-items:center;justify-content:center;padding:16px;min-height:100vh}
 #gate .card{width:min(400px,100%);margin:0}
@@ -688,6 +710,27 @@ document.addEventListener('input',e=>{
   applyFilter();
 });
 
+/* ---------- Animações ---------- */
+let picked='';
+const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+function fadeIn(el){ if(!calm()) el.animate([{opacity:0,transform:'translateY(6px)'},{opacity:1,transform:'none'}],{duration:220,easing:'cubic-bezier(.22,1,.36,1)'}); }
+/* Leva até o dia e, quando ele aparece na tela, faz o destaque. */
+function focusDay(d){
+  const day=document.querySelector(`.day[data-day="${d}"]`); if(!day) return;
+  picked=add(week,+d);
+  document.querySelectorAll('.day,.daybar button').forEach(el=>el.classList.remove('picked','float'));
+  day.classList.add('picked');
+  document.querySelector(`.daybar button[data-id="${d}"]`)?.classList.add('picked');
+  day.querySelectorAll('.block').forEach((b,i)=>b.style.setProperty('--n',Math.min(i,6)));
+  day.scrollIntoView({behavior:calm()?'auto':'smooth',block:innerWidth<=760?'start':'nearest',inline:'center'});
+  new IntersectionObserver((seen,watch)=>{
+    if(!seen.some(x=>x.isIntersecting)) return;
+    watch.disconnect();
+    day.classList.add('float');
+    setTimeout(()=>day.classList.remove('float'),900);
+  },{threshold:.1}).observe(day);
+}
+
 /* ========== Telas ========== */
 const TABS=[['semana','calendar-days','Semana'],['materias','book-open','Matérias'],['promete','sparkles','Promete IA'],['pomodoro','timer','Pomodoro'],['desempenho','bar-chart-3','Desempenho'],['config','settings','Backup']];
 function header(){
@@ -713,10 +756,10 @@ const VIEWS={
     ${gridCard()}
     <nav class="daybar" aria-label="Ir para o dia">${DAYS.map((name,d)=>{
       const date=add(week,d), dl=l.filter(b=>b.day===d);
-      return `<button data-act="goday" data-id="${d}" class="${date===today()?'today':''}"><b>${name.slice(0,3)}</b><span class="mut">${br(date)}</span><span class="mut">${dl.filter(b=>b.done).length}/${dl.length}</span></button>`}).join('')}</nav>
+      return `<button data-act="goday" data-id="${d}" class="${date===today()?'today':''} ${date===picked?'picked':''}"><b>${name.slice(0,3)}</b><span class="mut">${br(date)}</span><span class="mut">${dl.filter(b=>b.done).length}/${dl.length}</span></button>`}).join('')}</nav>
     <div class="week">${DAYS.map((name,d)=>{
       const date=add(week,d), dl=l.filter(b=>b.day===d), dd=dl.filter(b=>b.done).length;
-      return `<section class="day ${date===today()?'today':''}" data-day="${d}">
+      return `<section class="day ${date===today()?'today':''} ${date===picked?'picked':''}" data-day="${d}">
         <div class="row between" style="flex-wrap:nowrap"><b>${name} <span class="mut">${br(date)}</span></b>${date===today()?'<span class="badge">HOJE</span>':''}<button class="icon" data-act="addb" data-id="${d}" aria-label="Adicionar em ${name}">${ic('plus')}</button></div>
         ${bar(pct(dd,dl.length))}
         ${SHIFTS.map((sh,i)=>`<div class="shift" data-day="${d}" data-shift="${i}"><span class="mut">${sh}</span>${dl.filter(b=>b.shift===i).sort((a,b)=>a.time.localeCompare(b.time)).map(b=>{
@@ -1108,8 +1151,8 @@ const ACTIONS={
   legacy:()=>modal('Importar dados antigos','<p>São os dados salvos neste navegador antes do login existir. Importe apenas se forem seus: eles substituem o cronograma desta conta.</p>',[['Importar',()=>{
     try{db=clean(JSON.parse(store.get(KEY)))}catch{toast('Os dados antigos não puderam ser lidos.')}
   }]]),
-  tab:id=>{tab=id;render()},
-  goday:d=>document.querySelector(`.day[data-day="${d}"]`)?.scrollIntoView({behavior:'smooth',block:'nearest',inline:'center'}),
+  tab:id=>{const changed=tab!==id;tab=id;render();if(changed)fadeIn($('#view'))},
+  goday:focusDay,
   prev:()=>{week=add(week,-7);render()},
   next:()=>{week=add(week,7);render()},
   now:()=>{week=monday(today());render()},
@@ -1215,6 +1258,12 @@ document.addEventListener('drop',e=>{
 
 tick(); setInterval(tick,500);
 boot();
+/* Registrado por último: roda depois que a marcação já redesenhou a tela. */
+document.addEventListener('change',e=>{
+  const x=e.target; if(x.type!=='checkbox'||!x.dataset.chg) return;
+  const {chg,id,i}=x.dataset;
+  document.querySelectorAll(`input[data-chg="${chg}"][data-id="${id}"]${i===undefined?'':`[data-i="${i}"]`}`).forEach(el=>el.classList.add('pop'));
+});
 </script>
 <script src="/app-caderno.js"></script>
 <script src="/app-promete.js"></script>

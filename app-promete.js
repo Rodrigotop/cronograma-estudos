@@ -285,7 +285,7 @@ const promete=(()=>{
   }
 
   Object.assign(ACTIONS,{
-    pMode:m=>{if(mode==='plan'&&$('#pPlan')) form=readForm($('#pPlan'));mode=m;draw()},
+    pMode:m=>{if(mode==='plan'&&$('#pPlan')) form=readForm($('#pPlan'));const changed=mode!==m;mode=m;draw();if(changed)fadeIn(box())},
     pQuick:i=>{const t=$('#pText');t.value=QUICK[i][1]+t.value;t.focus()},
     pDo:()=>decide(true), pRefuse:()=>decide(false),
     pRetry:()=>{if(proposal?.retry&&!pending) request(proposal.body,proposal.conv)},
@@ -305,6 +305,12 @@ const promete=(()=>{
       modal('Salvar no cronograma',`<p>Adicionar ${plan.sessions.length} sessões?${plan.replace?' As sessões não iniciadas e não travadas do período serão substituídas.':''}</p>`,[['Confirmar',()=>{apply()}]]);
     },
     noteAsk:id=>{if(pending||proposal){tab='promete';return render()}subject=id;mode='chat';current=null;messages=[];tab='promete';render();draw();$('#pText').value='Analise minhas anotações e faça um resumo, apontando o que preciso revisar.'}
+  });
+  /* Enter envia; Shift+Enter quebra a linha. sendChat já ignora envio repetido enquanto carrega. */
+  box().addEventListener('keydown',e=>{
+    if(e.target.id!=='pText'||e.key!=='Enter'||e.shiftKey||e.isComposing) return;
+    e.preventDefault();
+    if(!e.repeat&&!pending&&!proposal&&e.target.value.trim()) e.target.form.requestSubmit();
   });
   box().addEventListener('submit',e=>{e.preventDefault();e.target.id==='pPlan'?generate(e.target):sendChat()});
   box().addEventListener('change',async e=>{
