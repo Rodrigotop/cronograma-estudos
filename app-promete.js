@@ -1,7 +1,7 @@
 'use strict';
 /* ========== Promete IA: chat e gerador de cronograma ========== */
 const promete=(()=>{
-  let owner=null, mode='chat', conversations=[], messages=[], current=null, subject='', plan=null, form=null, pending=false, proposal=null;
+  let owner=null, mode='chat', conversations=[], messages=[], current=null, subject='', plan=null, form=null, pending=false, proposal=null, draft='';
   const box=()=>$('#promete');
   const CHAT_TIMEOUT={timeout:200000};
   const QUICK=[['Explicar','Explique de forma clara: '],['Resumo','Faça um resumo sobre: '],['Múltipla escolha','Crie 5 questões de múltipla escolha, sem mostrar o gabarito ainda, sobre: '],
@@ -25,7 +25,7 @@ const promete=(()=>{
       <button class="nav" data-act="pMode" data-id="chat" ${mode==='chat'?'aria-current="page"':''}>Chat</button>
       <button class="nav" data-act="pMode" data-id="plan" ${mode==='plan'?'aria-current="page"':''}>${ic('calendar-plus')} Gerar cronograma</button></div></div></div>
       ${mode==='chat'?chatHtml():planHtml()}`;
-    if(mode==='chat'){drawHistory();drawMessages();drawAttach();lock()}else drawPreview();
+    if(mode==='chat'){drawHistory();drawMessages();drawAttach();lock();if(draft){$('#pText').value=draft;draft=''}}else drawPreview();
     icons();
   }
   const subjectSelect=()=>`<select id="pSubject" aria-label="Disciplina" style="width:auto"><option value="">Todas as disciplinas</option>${subjectOpts().map(([v,t])=>`<option value="${esc(v)}" ${v===subject?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
@@ -186,27 +186,33 @@ const promete=(()=>{
       proposal=null;current=data.conversationId;
       messages[messages.length-1].content=data.userMessage;
       messages.push({role:'assistant',content:data.reply});
-      if($('#pText')) $('#pText').value='';
       if($('#pFiles')) $('#pFiles').value='';
       loadList();
     }catch(e){
       if(run!==epoch) return;
-      if(!proposal) messages.pop(); /* o texto continua na caixa para reenviar */
+      if(!proposal){messages.pop();restore(body.message)}
       fail(e);
     }finally{
       if(run===epoch){pending=false;lock();drawMessages();drawAttach()}
     }
   }
+  /* Envio que falhou ou foi encerrado: devolve o texto, sem apagar o que já foi digitado depois. */
+  function restore(text){
+    const el=$('#pText');
+    if(el) el.value=el.value.trim()?text+'\n'+el.value:text;
+    else draft=text;
+  }
   async function sendChat(){
     const text=$('#pText').value.trim(); if(!text||pending||proposal) return;
     const run=epoch, attach=$('#pAttach').checked, useSchedule=$('#pSchedule').checked, sid=subject, conv=current;
     pending=true;lock();
+    const input=$('#pText'); input.value=''; input.focus();
     let files;
     try{
       files=await readAttachments();
       if(attach&&!await caderno.flush(sid)) throw {response:{data:{error:'A anotação ainda não foi salva. Resolva no Caderno e tente de novo.'}}};
       if(useSchedule&&dirty()) await runSync('auto');
-    }catch(e){ if(run===epoch){pending=false;lock();fail(e)} return; }
+    }catch(e){ if(run===epoch){pending=false;lock();restore(text);fail(e)} return; }
     if(run!==epoch) return;
     messages.push({role:'user',content:text});
     await request({message:text,files,subjectId:sid||null,conversationId:conv,useSchedule,noteSubjectIds:attach?[sid]:[],consent:attach},conv);
@@ -289,7 +295,7 @@ const promete=(()=>{
     pQuick:i=>{const t=$('#pText');t.value=QUICK[i][1]+t.value;t.focus()},
     pDo:()=>decide(true), pRefuse:()=>decide(false),
     pRetry:()=>{if(proposal?.retry&&!pending) request(proposal.body,proposal.conv)},
-    pGiveUp:()=>{proposal=null;messages.pop();lock();drawMessages()},
+    pGiveUp:()=>{restore(proposal.body.message);proposal=null;messages.pop();lock();drawMessages()},
     pNew:()=>{current=null;messages=[];drawHistory();drawMessages()},
     pDelete:()=>{
       if(!current) return toast('Escolha uma conversa salva.');
@@ -337,7 +343,7 @@ const promete=(()=>{
       /* Só redesenha ao entrar na aba, para não apagar o que está sendo digitado. */
       if(visible&&(!was||!box().innerHTML)){draw();loadList()}
     },
-    reset(){owner=null;mode='chat';conversations=[];messages=[];current=null;subject='';plan=null;form=null;pending=false;proposal=null;box().innerHTML='';box().hidden=true}
+    reset(){owner=null;mode='chat';conversations=[];messages=[];current=null;subject='';plan=null;form=null;pending=false;proposal=null;draft='';box().innerHTML='';box().hidden=true}
   };
 })();
 window.afterRender=()=>{caderno.render();promete.render()};
