@@ -29,16 +29,16 @@ const promete=(()=>{
     icons();
   }
   const subjectSelect=()=>`<select id="pSubject" aria-label="Disciplina" style="width:auto"><option value="">Todas as disciplinas</option>${subjectOpts().map(([v,t])=>`<option value="${esc(v)}" ${v===subject?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
-  const chatHtml=()=>`<div class="card"><div class="row">${subjectSelect()}<select id="pHistory" aria-label="Conversas" style="width:auto;max-width:100%"></select>
+  const chatHtml=()=>`<div class="card"><div class="row toolbar">${subjectSelect()}<select id="pHistory" aria-label="Conversas" style="width:auto;max-width:100%"></select>
       <button data-act="pNew">${ic('plus')} Nova conversa</button><button data-act="pDelete">${ic('trash-2')} Excluir</button></div>
     <div class="chat" id="pChat" aria-live="polite"></div>
-    <div class="row">${QUICK.map(([t],i)=>`<button data-act="pQuick" data-id="${i}">${t}</button>`).join('')}</div>
+    <div class="row quick">${QUICK.map(([t],i)=>`<button data-act="pQuick" data-id="${i}">${ic(['lightbulb','file-text','list-checks','target','search-check','refresh-cw'][i]||'sparkles')} ${t}</button>`).join('')}</div>
     <form id="pForm"><textarea id="pText" maxlength="8000" placeholder="Pergunte à Promete…" required></textarea>
       <label class="row"><input type="checkbox" id="pSchedule" checked> Incluir meu cronograma (matérias, assuntos e semana atual)</label>
-      <label>Anexar imagem, PDF ou texto (até 3 arquivos, 6 MB)<input type="file" id="pFiles" multiple accept="image/png,image/jpeg,image/webp,application/pdf,.txt,.md,.csv"></label>
+      <label class="dropzone">Anexar imagem, PDF ou texto (até 3 arquivos, 6 MB)<input type="file" id="pFiles" multiple accept="image/png,image/jpeg,image/webp,application/pdf,.txt,.md,.csv"></label>
       <p class="mut">Mensagens e anexos vão para o Google Gemini. No plano gratuito, o Google pode usar o conteúdo para melhorar os produtos dele, inclusive com revisão humana: não envie dados sensíveis.</p>
       <label class="row" id="pAttachRow"><input type="checkbox" id="pAttach"> <span id="pAttachText"></span></label>
-      <button class="primary" id="pSend">${ic('send')} Enviar</button></form></div>`;
+      <div class="row send"><button class="primary" id="pSend">${ic('send')} Enviar</button></div></form></div>`;
   function drawHistory(){
     const el=$('#pHistory'); if(!el) return;
     const list=conversations.filter(c=>!subject||c.subjectId===subject);
