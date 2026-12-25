@@ -40,6 +40,15 @@ As de banco que você já usa (`DB_*` ou `MYSQL*`); `PORT` vem do Railway.
 Em **+** no dia, marque uma ou mais matérias. O sorteio não repete assunto na mesma semana, deixa os dominados por
 último e evita os usados nos últimos 14 dias. Desmarque **Assunto automático** para criar a sessão manualmente.
 
+## Grade fixa até a prova
+1. Defina a data da prova (botão **Prova**).
+2. Monte as matérias de cada dia em uma semana e clique em **Usar esta semana como Semana 1**.
+3. A grade se repete até a véspera da prova. Os assuntos giram: não vistos primeiro, depois "Revisar" ou abaixo de
+   70% de acerto, depois "Em estudo"; dominados só quando não há outra opção. Com poucos assuntos, há repetição.
+
+Editar, mover ou trocar uma sessão a trava (**Manual**); clique no cadeado para destravar. Se a Semana 1 mudar, o app
+pergunta antes de atualizar as próximas. Não há migração: a grade é salva junto com o cronograma.
+
 ## Privacidade
 Mensagens, anexos e, se marcado, o cronograma vão para o Google Gemini. As anotações só vão quando você
 marca a autorização (vale para um envio). **No plano gratuito, o Google pode usar o conteúdo para melhorar

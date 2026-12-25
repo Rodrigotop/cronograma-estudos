@@ -355,7 +355,7 @@ module.exports = function createPromete(pool, auth) {
     const names = new Map((schedule?.subjects || []).map(s => [s.id, s.name]));
     for (const [week, list] of Object.entries(schedule?.weeks || {})) {
       for (const b of list) {
-        if (replace === true && !b.done && !b.tracked) continue;
+        if (replace === true && !b.done && !b.tracked && !b.lock) continue;
         existing.push({ date: addDays(week, b.day), shift: b.shift, min: b.min, subject: names.get(b.subject) });
       }
     }
