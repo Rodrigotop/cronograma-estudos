@@ -39,8 +39,8 @@ label{display:block;color:var(--mut)}
 .grid .card{margin:0}
 .bar{height:6px;background:rgba(255,255,255,.08);border-radius:9px;overflow:hidden}
 .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--ac),var(--ac2));border-radius:9px}
-.week{display:grid;grid-template-columns:repeat(7,minmax(194px,1fr));gap:12px;overflow-x:auto;padding:2px 2px 10px;margin-bottom:16px;align-items:stretch}
-.day{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px}
+.week{display:flex;gap:12px;overflow-x:auto;padding:2px 2px 10px;margin-bottom:16px;align-items:stretch}
+.day{flex:1 1 0;min-width:194px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px}
 .day.today{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac),0 8px 28px rgba(99,102,241,.16)}
 .badge{background:var(--soft);color:#c7d2fe;border:1px solid rgba(129,140,248,.4);border-radius:99px;padding:0 6px;margin-left:auto;font-size:.66rem;font-weight:700;letter-spacing:.06em}
 .shift{min-height:56px;border-radius:8px;padding:5px 0}
@@ -104,6 +104,35 @@ input.pop{animation:pop .3s var(--ease)}
 @keyframes fade-in{from{opacity:0}}
 @keyframes pop{45%{transform:scale(1.25)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after,::backdrop{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+/* Dia expandido */
+.week .day{transition:flex-grow .35s var(--ease),min-width .35s var(--ease),padding .35s var(--ease),background-color .2s var(--ease),border-color .35s var(--ease),box-shadow .35s var(--ease),transform .2s var(--ease)}
+.dayhead,.dayhead:hover{flex:1;min-width:0;flex-wrap:wrap;justify-content:flex-start;gap:0 5px;padding:2px 0;background:none;border-color:transparent;text-align:left;font-weight:700}
+.dayhead:hover{color:var(--ac)}
+.week .day .shrink{display:none}
+.week .day.open{flex-grow:2.6;min-width:340px;padding:15px;border-color:var(--ac2);box-shadow:0 0 0 1px var(--ac2),0 10px 30px rgba(139,92,246,.22)}
+.week .day.open .shrink{display:inline-flex}
+.day .block b.t,.day .block div.t,.day .chip,.day .pill,.day .badge,.day .shift>.mut,.dayhead{transition:font-size .35s var(--ease)}
+.day.open .dayhead{font-size:1.15rem}
+.day.open .badge{font-size:.76rem}
+.day.open .shift>.mut{font-size:.95rem}
+.day.open .block{padding:14px}
+.day.open .block b.t{font-size:1.05rem}
+.day.open .block div.t{font-size:1rem}
+.day.open .chip,.day.open .pill{font-size:.88rem}
+.day.open .block button{font-size:.92rem}
+.day.open .block svg.lucide{width:18px;height:18px}
+.day.open .block input[type=checkbox]{width:20px;height:20px}
+.day.open .acts .icon{padding:6px 9px}
+@media(min-width:761px){
+ .week.has-open{gap:8px}
+ .week.has-open .day:not(.open){min-width:108px;padding:7px}
+ .has-open .day:not(.open) .block{padding:7px;font-size:.8rem}
+ .has-open .day:not(.open) .block b.t,.has-open .day:not(.open) .block div.t{font-size:.76rem;hyphens:auto;overflow-wrap:anywhere}
+ .has-open .day:not(.open) .block .row{flex-wrap:wrap!important}
+ .has-open .day:not(.open) .block>.row:first-child .icon,.has-open .day:not(.open) .block>.row:last-of-type:not(:first-child),.has-open .day:not(.open) .acts{display:none}
+ .has-open .day:not(.open)>.row:first-child{flex-wrap:wrap!important;gap:4px}
+ .has-open .day:not(.open) .badge{margin-left:0}
+}
 [hidden]{display:none!important}
 #gate{flex:1;display:flex;align-items:center;justify-content:center;padding:16px;min-height:100vh}
 #gate .card{width:min(400px,100%);margin:0}
@@ -156,6 +185,7 @@ input.pop{animation:pop .3s var(--ease)}
  .nav{flex-direction:column;font-size:.7rem;padding:4px;gap:2px}
  main{padding:12px}
  .week{display:block;overflow:visible}.day{margin-bottom:12px}.shift{min-height:0}
+ .week .day,.week .day.open{min-width:0}
 }
 </style>
 </head>
@@ -714,21 +744,30 @@ document.addEventListener('input',e=>{
 let picked='';
 const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 function fadeIn(el){ if(!calm()) el.animate([{opacity:0,transform:'translateY(6px)'},{opacity:1,transform:'none'}],{duration:220,easing:'cubic-bezier(.22,1,.36,1)'}); }
-/* Leva até o dia e, quando ele aparece na tela, faz o destaque. */
+/* Clique no dia: expande a coluna (ou recolhe, se já estiver aberta), leva até ela e faz o destaque. */
+let focusTimer;
 function focusDay(d){
   const day=document.querySelector(`.day[data-day="${d}"]`); if(!day) return;
-  picked=add(week,+d);
-  document.querySelectorAll('.day,.daybar button').forEach(el=>el.classList.remove('picked','float'));
-  day.classList.add('picked');
+  const date=add(week,+d), open=picked!==date;
+  picked=open?date:'';
+  clearTimeout(focusTimer);
+  document.querySelectorAll('.day,.daybar button').forEach(el=>el.classList.remove('picked','open','float'));
+  day.parentElement.classList.toggle('has-open',open);
+  document.querySelectorAll('[aria-expanded][data-act="goday"]').forEach(el=>el.setAttribute('aria-expanded',open&&el.dataset.id===String(d)));
+  if(!open) return;
+  day.classList.add('picked','open');
   document.querySelector(`.daybar button[data-id="${d}"]`)?.classList.add('picked');
   day.querySelectorAll('.block').forEach((b,i)=>b.style.setProperty('--n',Math.min(i,6)));
-  day.scrollIntoView({behavior:calm()?'auto':'smooth',block:innerWidth<=760?'start':'nearest',inline:'center'});
-  new IntersectionObserver((seen,watch)=>{
-    if(!seen.some(x=>x.isIntersecting)) return;
-    watch.disconnect();
-    day.classList.add('float');
-    setTimeout(()=>day.classList.remove('float'),900);
-  },{threshold:.1}).observe(day);
+  /* Só rola depois que a coluna termina de crescer, para centralizar na largura final. */
+  focusTimer=setTimeout(()=>{
+    day.scrollIntoView({behavior:calm()?'auto':'smooth',block:innerWidth<=760?'start':'nearest',inline:'center'});
+    new IntersectionObserver((seen,watch)=>{
+      if(!seen.some(x=>x.isIntersecting)) return;
+      watch.disconnect();
+      day.classList.add('float');
+      setTimeout(()=>day.classList.remove('float'),900);
+    },{threshold:.1}).observe(day);
+  },calm()?0:370);
 }
 
 /* ========== Telas ========== */
@@ -756,11 +795,11 @@ const VIEWS={
     ${gridCard()}
     <nav class="daybar" aria-label="Ir para o dia">${DAYS.map((name,d)=>{
       const date=add(week,d), dl=l.filter(b=>b.day===d);
-      return `<button data-act="goday" data-id="${d}" class="${date===today()?'today':''} ${date===picked?'picked':''}"><b>${name.slice(0,3)}</b><span class="mut">${br(date)}</span><span class="mut">${dl.filter(b=>b.done).length}/${dl.length}</span></button>`}).join('')}</nav>
-    <div class="week">${DAYS.map((name,d)=>{
+      return `<button data-act="goday" data-id="${d}" aria-expanded="${date===picked}" class="${date===today()?'today':''} ${date===picked?'picked':''}"><b>${name.slice(0,3)}</b><span class="mut">${br(date)}</span><span class="mut">${dl.filter(b=>b.done).length}/${dl.length}</span></button>`}).join('')}</nav>
+    <div class="week ${picked>=week&&picked<=add(week,6)?'has-open':''}">${DAYS.map((name,d)=>{
       const date=add(week,d), dl=l.filter(b=>b.day===d), dd=dl.filter(b=>b.done).length;
-      return `<section class="day ${date===today()?'today':''} ${date===picked?'picked':''}" data-day="${d}">
-        <div class="row between" style="flex-wrap:nowrap"><b>${name} <span class="mut">${br(date)}</span></b>${date===today()?'<span class="badge">HOJE</span>':''}<button class="icon" data-act="addb" data-id="${d}" aria-label="Adicionar em ${name}">${ic('plus')}</button></div>
+      return `<section class="day ${date===today()?'today':''} ${date===picked?'picked open':''}" data-day="${d}">
+        <div class="row between" style="flex-wrap:nowrap"><button type="button" class="dayhead" data-act="goday" data-id="${d}" aria-expanded="${date===picked}" title="Expandir ou recolher o dia">${name} <span class="mut">${br(date)}</span></button>${date===today()?'<span class="badge">HOJE</span>':''}<button class="icon shrink" data-act="goday" data-id="${d}" aria-label="Recolher ${name}" title="Recolher">${ic('minimize-2')}</button><button class="icon" data-act="addb" data-id="${d}" aria-label="Adicionar em ${name}">${ic('plus')}</button></div>
         ${bar(pct(dd,dl.length))}
         ${SHIFTS.map((sh,i)=>`<div class="shift" data-day="${d}" data-shift="${i}"><span class="mut">${sh}</span>${dl.filter(b=>b.shift===i).sort((a,b)=>a.time.localeCompare(b.time)).map(b=>{
           const s=subj(b.subject)||{name:'?',color:'#888888'};
@@ -867,7 +906,9 @@ function render(){
   charts.forEach(c=>c.destroy()); charts=[];
   $('#menu').innerHTML='<b class="logo">🎯 Meus Estudos</b>'+TABS.map(([id,i,t])=>`<button class="nav" data-act="tab" data-id="${id}" ${tab===id?'aria-current="page"':''}>${ic(i)}<span>${t}</span></button>`).join('');
   header();
+  const scrolled=$('.week')?.scrollLeft;
   $('#view').innerHTML=VIEWS[tab]();
+  if(scrolled) $('.week')?.scrollTo({left:scrolled,behavior:'instant'});
   if(tab==='desempenho') drawCharts();
   window.afterRender?.();
   applyFilter();
